@@ -1,0 +1,32 @@
+diff --git a/src/pmove.c b/src/pmove.c
+index 8ef6b01..7ed20cb 100644
+--- a/src/pmove.c
++++ b/src/pmove.c
+@@ -31,6 +31,8 @@ playermove_t    pmove;
+ 
+ static float	pm_frametime;
+ 
++int pm_float; // evaluate in float what QuakeC cannot in double
++
+ static vec3_t	pm_forward, pm_right;
+ 
+ static vec3_t   groundnormal;
+@@ -218,7 +220,8 @@ static int PM_SurfSlideMove (void) {
+ 		else
+ 			blocked |= BLOCKED_OTHER;
+ 		// Reduce the velocity in the plane component to 90% of the fraction needed to get it there within the frame.
+-		PM_ClipVelocity(pmove.velocity, trace.plane.normal, pmove.velocity, 1 - trace.fraction * 0.9);
++		PM_ClipVelocity(pmove.velocity, trace.plane.normal, pmove.velocity,
++			pm_float ? 1 - trace.fraction * 0.9f : 1 - trace.fraction * 0.9);
+ 		// Add a bit against the planes direction to make sure!
+ 		VectorAdd(pmove.velocity, trace.plane.normal, pmove.velocity);
+ 		try_count++;
+@@ -511,7 +514,7 @@ static int PM_WaterMove(void)
+ 		VectorScale(wishvel, movevars.maxspeed / wishspeed, wishvel);
+ 		wishspeed = movevars.maxspeed;
+ 	}
+-	wishspeed *= 0.7;
++	wishspeed = pm_float ? wishspeed * 0.7f : wishspeed * 0.7;
+ 
+ 	// water acceleration
+ 	PM_Accelerate(wishdir, wishspeed, movevars.wateraccelerate);

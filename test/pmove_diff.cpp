@@ -1,152 +1,362 @@
-// Runs the same function natively and as bytecode on the same inputs. Every
-// bit of the result and of the player state must agree.
+// Walks a map with ezQuake's own pmove.c and, from the same state and input at
+// every step, with shared/pmove.c natively and as bytecode. All three must
+// agree on every bit.
 
 #include "server/qc.hpp"
 #include "vm.hpp"
+#include "world.hpp"
 
-#include "dialect.c"
+#include "shared/defs.h"
+#include "shared/pmove.c"
 
+extern "C" {
+#include "engine.h"
+}
+
+#include <algorithm>
 #include <array>
 #include <bit>
+#include <charconv>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <random>
-#include <tuple>
+#include <string>
+#include <string_view>
+#include <vector>
 
-static constexpr int CASES = 300'000;
+float input_timelength, input_buttons;
+vector input_angles, input_movevalues;
 
-static std::mt19937 rng(1037);
-static int failures;
+struct State {
+	vector origin, velocity;
+	float jump_held, waterjumptime;
+	float onground, waterlevel, watertype;
+};
+static constexpr std::array<const char *, 11> FIELDS{"origin.x", "origin.y", "origin.z", "velocity.x", "velocity.y",
+	"velocity.z", "jump_held", "waterjumptime", "onground", "waterlevel", "watertype"};
+using Floats = std::array<float, FIELDS.size()>;
 
-static void random_value(float &f)
+static Floats floats(const State &s) { return std::bit_cast<Floats>(s); }
+static bool same(const State &a, const State &b) { return std::memcmp(&a, &b, sizeof a) == 0; }
+
+// ---- the three moves ----
+
+static State engine_step(const State &from, engine_cmd_t cmd, int ms, int in_float)
 {
-	const std::uint32_t bits = rng();
-	const float sign = (bits & 1) != 0 ? -1.0f : 1.0f;
-	const float unit = static_cast<float>(bits >> 8) * 0x1p-24f;
-	switch (rng() % 8) {
-	case 0: f = sign * 0.0f; break;
-	case 1: f = sign * static_cast<float>(bits >> 24); break; // small integers
-	case 2: f = sign * (static_cast<float>(bits >> 24) + 0.5f); break;
-	case 3: f = sign * unit; break;
-	case 4: f = std::bit_cast<float>(bits & 0x80ffffff); break; // zero, denormals and the smallest normals
-	case 5: // any finite number
-		f = std::bit_cast<float>(bits);
-		if (!std::isfinite(f))
-			f = sign;
-		break;
-	default: f = sign * unit * 4096.0f; break; // coordinates and speeds
+	engine_player_t p{
+		.origin = {from.origin.x, from.origin.y, from.origin.z},
+		.velocity = {from.velocity.x, from.velocity.y, from.velocity.z},
+		.waterjumptime = from.waterjumptime,
+		.jump_held = from.jump_held != 0,
+		.onground = from.onground != 0,
+		.waterlevel = 0,
+		.watertype = 0,
+	};
+	cmd.msec = static_cast<unsigned char>(ms);
+	pm_float = in_float;
+	Engine_RunCmd(&p, &cmd);
+	return {vec(p.origin[0], p.origin[1], p.origin[2]), vec(p.velocity[0], p.velocity[1], p.velocity[2]),
+		static_cast<float>(p.jump_held), p.waterjumptime, static_cast<float>(p.onground),
+		static_cast<float>(p.waterlevel), static_cast<float>(p.watertype)};
+}
+
+static void set_input(const engine_cmd_t &cmd)
+{
+	input_timelength = static_cast<float>(cmd.msec) / 1000.0f;
+	input_buttons = cmd.buttons;
+	input_angles = vec(cmd.angles[0], cmd.angles[1], cmd.angles[2]);
+	input_movevalues = vec(cmd.forwardmove, cmd.sidemove, cmd.upmove);
+}
+
+template <class Move> static State native(const State &from, Move move)
+{
+	ps = {};
+	ps.origin = from.origin;
+	ps.velocity = from.velocity;
+	ps.jump_held = from.jump_held;
+	ps.waterjumptime = from.waterjumptime;
+	move();
+	return {ps.origin, ps.velocity, ps.jump_held, ps.waterjumptime, pm_onground, pm_waterlevel, pm_watertype};
+}
+
+struct Bytecode {
+	explicit Bytecode(const char *dat) : vm(dat) {}
+
+	State run(const State &from, unsigned function, float parm = 0) const
+	{
+		put(timelength, input_timelength);
+		put(buttons, input_buttons);
+		put(angles, input_angles);
+		put(movevalues, input_movevalues);
+		put(origin, from.origin);
+		put(velocity, from.velocity);
+		put(jump_held, from.jump_held);
+		put(waterjumptime, from.waterjumptime);
+		*vm.parm(0) = parm;
+		vm.call(function);
+		State to;
+		std::memcpy(&to.origin, origin, sizeof to.origin);
+		std::memcpy(&to.velocity, velocity, sizeof to.velocity);
+		to.jump_held = *jump_held;
+		to.waterjumptime = *waterjumptime;
+		to.onground = *onground;
+		to.waterlevel = *waterlevel;
+		to.watertype = *watertype;
+		return to;
 	}
+
+	Vm vm;
+	unsigned step = vm.function("PM_Step"), move = vm.function("PM_Move");
+
+private:
+	template <class T> static void put(float *global, const T &value) { std::memcpy(global, &value, sizeof value); }
+
+	float *timelength = vm.global("input_timelength"), *buttons = vm.global("input_buttons"),
+		  *angles = vm.global("input_angles"), *movevalues = vm.global("input_movevalues"),
+		  *origin = vm.global("ps.origin"), *velocity = vm.global("ps.velocity"),
+		  *jump_held = vm.global("ps.jump_held"), *waterjumptime = vm.global("ps.waterjumptime"),
+		  *onground = vm.global("pm_onground"), *waterlevel = vm.global("pm_waterlevel"),
+		  *watertype = vm.global("pm_watertype");
+};
+
+// ---- the player ----
+
+// Draws are never two in one unordered expression, so that every compiler
+// walks alike.
+static std::mt19937 rng;
+
+static int below(int n) { return static_cast<int>(rng() % static_cast<unsigned>(n)); }
+static bool chance(int n) { return below(n) == 0; }
+static float between(float low, float high)
+{
+	return low + (high - low) * static_cast<float>(rng() >> 8) * 0x1p-24f;
 }
 
-static void random_value(vector &v)
+// as MSG_WriteAngle16 sends it and MSG_ReadAngle16 reads it
+static float network_angle(float degrees)
 {
-	random_value(v.x);
-	random_value(v.y);
-	random_value(v.z);
-	if (rng() % 8 == 0)
-		v.y = v.x;
+	const int sent = static_cast<int>(degrees * 65536 / 360) & 65535;
+	return static_cast<float>(static_cast<short>(sent) * (360.0 / 65536));
 }
 
-template <class T> static T random_value()
+struct Player {
+	engine_cmd_t next()
+	{
+		if (--held < 0) {
+			static constexpr std::array<int, 7> SPEEDS{0, 0, 400, 400, -400, 320, 127};
+			held = below(80);
+			forward = SPEEDS[static_cast<std::size_t>(below(7))];
+			side = SPEEDS[static_cast<std::size_t>(below(7))];
+			if (chance(2))
+				side = -side;
+			up = chance(4) ? (chance(2) ? 400 : -400) : 0;
+			turn = chance(3) ? 0 : between(-4, 4);
+			if (chance(4))
+				pitch = between(-80, 80);
+			jumping = below(3);
+		}
+		yaw = std::remainder(yaw + turn, 360.0f);
+		const bool jump = jumping == 1 || (jumping == 2 && chance(3));
+		return {
+			.angles = {network_angle(pitch), network_angle(yaw), 0},
+			.forwardmove = static_cast<short>(forward),
+			.sidemove = static_cast<short>(side),
+			.upmove = static_cast<short>(up),
+			.buttons = static_cast<unsigned char>((jump ? 2 : 0) | (chance(8) ? 1 : 0)),
+			.msec = static_cast<unsigned char>(chance(16) ? 1 + below(255) : 4 + below(17)),
+		};
+	}
+
+	float yaw = between(-180, 180), pitch = 0, turn = 0;
+	int held = 0, forward = 0, side = 0, up = 0, jumping = 0;
+};
+
+static std::vector<vector> spawn_points()
 {
-	T value;
-	random_value(value);
-	return value;
+	std::vector<vector> spawns;
+	std::string_view text = Engine_Entities();
+	for (std::size_t begin; (begin = text.find('{')) != text.npos;) {
+		const std::string_view entity = text.substr(begin, text.find('}', begin) - begin);
+		text.remove_prefix(begin + entity.size());
+		const std::size_t origin = entity.find("\"origin\" \"");
+		if (entity.find("\"info_") == entity.npos || origin == entity.npos)
+			continue;
+		vector v;
+		if (std::sscanf(std::string(entity.substr(origin + 10)).c_str(), "%f %f %f", &v.x, &v.y, &v.z) == 3)
+			spawns.push_back(v);
+	}
+	return spawns;
 }
 
-template <class T> static void print(const char *what, const T &value)
+static vector bounds_mins, bounds_maxs; // the world's
+
+static bool in_world(vector p)
 {
-	std::array<float, sizeof(T) / sizeof(float)> f;
-	std::memcpy(&f, &value, sizeof value);
-	std::printf("  %-8s", what);
-	for (float x : f)
-		std::printf(" %.9g (%08x)", static_cast<double>(x), std::bit_cast<std::uint32_t>(x));
+	return p.x > bounds_mins.x && p.y > bounds_mins.y && p.z > bounds_mins.z && p.x < bounds_maxs.x
+		&& p.y < bounds_maxs.y && p.z < bounds_maxs.z && Engine_PointContents(&p.x) != CONTENT_SOLID;
+}
+
+// A spawn point, or anywhere in the open, half of the time near a func_wall;
+// now and then inside a wall, for PM_NudgePosition.
+static State random_start(const std::vector<vector> &spawns)
+{
+	State s{};
+	if (chance(4) && !spawns.empty()) {
+		s.origin = spawns[static_cast<std::size_t>(below(static_cast<int>(spawns.size())))];
+		return s;
+	}
+	vector mins = bounds_mins, maxs = bounds_maxs;
+	if (Engine_NumBrushes() > 1 && chance(2)) {
+		Engine_BrushBounds(1 + below(Engine_NumBrushes() - 1), &mins.x, &maxs.x);
+		mins -= vec(64, 64, 64);
+		maxs += vec(64, 64, 64);
+	}
+	const bool anywhere = chance(16);
+	for (int tries = 0; tries < 1000; tries++) {
+		s.origin = {between(mins.x, maxs.x), between(mins.y, maxs.y), between(mins.z, maxs.z)};
+		tracebox(s.origin, PLAYER_MINS, PLAYER_MAXS, s.origin, MOVE_NOMONSTERS, world);
+		if (in_world(s.origin) && (anywhere || trace_startsolid == 0))
+			break;
+	}
+	if (chance(2)) {
+		const float speed = between(0, 2000);
+		s.velocity = {between(-speed, speed), between(-speed, speed), between(-speed, speed)};
+	}
+	if (chance(16))
+		s.waterjumptime = between(0, 0.5f);
+	return s;
+}
+
+// ---- comparison ----
+
+static void print(const char *who, const State &s)
+{
+	std::printf("  %-18s", who);
+	for (float f : floats(s))
+		std::printf(" %.9g", static_cast<double>(f));
 	std::printf("\n");
 }
 
-template <class R, class... Args> static void compare(const Vm &vm, const char *name, R (*native)(Args...))
+static void print(const engine_cmd_t &cmd)
 {
-	const unsigned function = vm.function(name);
-	float *vm_ps = vm.global("ps.origin"); // members are globals of their own, in order
-	ps = {};
-	std::memcpy(vm_ps, &ps, sizeof ps);
+	std::printf("  %d ms, angles %.9g %.9g, move %d %d %d, buttons %d\n", cmd.msec, static_cast<double>(cmd.angles[0]),
+		static_cast<double>(cmd.angles[1]), cmd.forwardmove, cmd.sidemove, cmd.upmove, cmd.buttons);
+}
 
-	for (int i = 0; i < CASES; i++) {
-		const std::tuple<Args...> args{random_value<Args>()...};
-		std::apply([&](const Args &...arg) {
-			int parm = 0;
-			(std::memcpy(vm.parm(parm++), &arg, sizeof arg), ...);
-		}, args);
+static bool agree(const char *what, long long step, const engine_cmd_t &cmd, const State &from, const State &engine,
+	const State &cpp, const State &bytecode)
+{
+	if (same(engine, cpp) && same(cpp, bytecode))
+		return true;
+	std::printf("%s differs at step %lld:", what, step);
+	for (std::size_t i = 0; i < FIELDS.size(); i++)
+		if (floats(engine)[i] != floats(cpp)[i] || floats(cpp)[i] != floats(bytecode)[i])
+			std::printf(" %s", FIELDS[i]);
+	std::printf("\n");
+	print(cmd);
+	print("from", from);
+	print("engine", engine);
+	print("shared, C++", cpp);
+	print("shared, bytecode", bytecode);
+	return false;
+}
 
-		R bytecode_result;
-		std::memcpy(&bytecode_result, vm.call(function), sizeof(R));
-		pstate_t bytecode_ps;
-		std::memcpy(&bytecode_ps, vm_ps, sizeof ps);
-		const R native_result = std::apply(native, args);
-
-		if (std::memcmp(&native_result, &bytecode_result, sizeof(R)) != 0
-			|| std::memcmp(&ps, &bytecode_ps, sizeof ps) != 0) {
-			std::printf("%s: case %d differs\n", name, i);
-			std::apply([](const Args &...arg) { (print("argument", arg), ...); }, args);
-			print("native", native_result);
-			print("bytecode", bytecode_result);
-			print("ps", ps);
-			print("ps", bytecode_ps);
-			failures++;
+// What evaluating the engine's double expressions in float changes in a step.
+struct Rounding {
+	void add(long long step, const State &in_double, const State &in_float)
+	{
+		if (same(in_double, in_float))
 			return;
+		steps++;
+		const vector o = in_double.origin - in_float.origin, v = in_double.velocity - in_float.velocity;
+		origin = std::max({origin, fabs(o.x), fabs(o.y), fabs(o.z)});
+		velocity = std::max({velocity, fabs(v.x), fabs(v.y), fabs(v.z)});
+		if (in_double.jump_held != in_float.jump_held || in_double.onground != in_float.onground
+			|| in_double.waterlevel != in_float.waterlevel || in_double.watertype != in_float.watertype
+			|| (in_double.waterjumptime != 0) != (in_float.waterjumptime != 0)) {
+			if (flags++ < 10) {
+				std::printf("step %lld: rounding changes a flag\n", step);
+				print("engine, double", in_double);
+				print("engine, float", in_float);
+			}
 		}
 	}
-	std::printf("%s: %d cases agree\n", name, CASES);
-}
+
+	long long steps = 0, flags = 0;
+	float origin = 0, velocity = 0;
+};
 
 int main(int argc, char **argv)
 {
-	if (argc != 2) {
-		std::printf("usage: pmove_diff dialect.dat\n");
+	long long steps = 2'000'000;
+	unsigned seed = 1037;
+	const std::vector<std::string_view> args(argv + 1, argv + argc);
+	for (std::size_t i = 2; i + 1 < args.size(); i += 2) {
+		const char *end = args[i + 1].data() + args[i + 1].size();
+		if (args[i] == "--steps")
+			std::from_chars(args[i + 1].data(), end, steps);
+		else if (args[i] == "--seed")
+			std::from_chars(args[i + 1].data(), end, seed);
+	}
+	if (args.size() < 2 || args.size() % 2 != 0) {
+		std::printf("usage: pmove_diff pmove.dat map.bsp [--steps n] [--seed n]\n");
 		return 2;
 	}
-	const Vm vm(argv[1]);
 
-#define COMPARE(function) compare(vm, #function, function)
-	COMPARE(Struct_Copy);
-	COMPARE(Struct_Move);
-	COMPARE(Struct_Compound);
-	COMPARE(Components);
-	COMPARE(Vector_Ops);
-	COMPARE(Vector_Divide);
-	COMPARE(Vector_Equal);
-	COMPARE(Vector_Scale_By_Own);
-	COMPARE(Vector_Choose);
-	COMPARE(Literals);
-	COMPARE(Statics);
-	COMPARE(Two_Calls);
-	COMPARE(Nested_Calls);
-	COMPARE(Locals);
-	COMPARE(Scopes);
-	COMPARE(Short_Circuit);
-	COMPARE(Logic_Values);
-	COMPARE(Truth);
-	COMPARE(Negate);
-	COMPARE(Precedence);
-	COMPARE(Loops);
-	COMPARE(If_Chain);
-	COMPARE(Bits);
-	COMPARE(Halve);
-	COMPARE(Divide);
-	COMPARE(Builtins);
-	COMPARE(Rint);
-	COMPARE(Normalize);
-	COMPARE(Six_Parameters);
+	// frametime needs no patch: the float quotient is the engine's rounded product
+	for (int ms = 1; ms <= 255; ms++) {
+		if (static_cast<float>(ms) / 1000.0f != static_cast<float>(ms * 0.001)) {
+			std::printf("%d ms: frametime differs\n", ms);
+			return 1;
+		}
+	}
 
-	// What client code may use beyond the shared dialect: arrays.
-	compare(vm, "Client_Arrays", +[](float index, float f, vector v) {
-		static std::array<float, 64> floats;
-		static std::array<vector, 64> vectors;
-		const auto i = static_cast<std::size_t>(Small(index)) % 64;
-		floats[i] = f;
-		vectors[i] = v;
-		return vectors[63 - i] + vectors[i] * floats[63 - i];
-	});
+	add_world_builtins();
+	const Bytecode bytecode(args[0].data());
+	bind_world_globals(bytecode.vm);
+	Engine_LoadMap(args[1].data());
+	Engine_BrushBounds(0, &bounds_mins.x, &bounds_maxs.x);
+	const std::vector<vector> spawns = spawn_points();
+	rng.seed(seed);
+
+	Rounding rounding;
+	int walks = 0, failures = 0;
+	for (long long step = 0; step < steps && failures < 5; walks++) {
+		State state = random_start(spawns);
+		Player player;
+		int still = 0;
+		for (int length = 100 + below(2000); length > 0 && still < 200 && in_world(state.origin); length--) {
+			const engine_cmd_t cmd = player.next();
+			const State start = state;
+			set_input(cmd);
+
+			// SV_RunCmd halves a long command, and each half
+			int ms = cmd.msec, parts = 1;
+			for (; ms > 50; ms /= 2)
+				parts *= 2;
+			const float frametime = static_cast<float>(ms) / 1000.0f;
+			bool ok = true;
+			for (int i = 0; i < parts && ok; i++, step++) {
+				const State from = state;
+				rounding.add(step, engine_step(from, cmd, ms, 0), state = engine_step(from, cmd, ms, 1));
+				ok = agree("PM_Step", step, cmd, from, state, native(from, [&] { PM_Step(frametime); }),
+					bytecode.run(from, bytecode.step, frametime));
+			}
+			if (ok)
+				ok = agree("PM_Move", step, cmd, start, state, native(start, PM_Move), bytecode.run(start, bytecode.move));
+			if (!ok) {
+				failures++;
+				break;
+			}
+			still = same(state, start) ? still + 1 : 0;
+		}
+	}
+
+	std::printf("%lld steps in %d walks from %zu spawn points, %d brush models: %s\n", steps, walks, spawns.size(),
+		Engine_NumBrushes(), failures ? "DIFFERENT" : "identical");
+	std::printf("float for double: %lld steps differ, origin by up to %.3g, velocity by up to %.3g, %lld in a flag\n",
+		rounding.steps, static_cast<double>(rounding.origin), static_cast<double>(rounding.velocity), rounding.flags);
 	return failures != 0;
 }

@@ -39,4 +39,18 @@ typedef struct {
 	float run_state, run_time, run_next;
 } pstate_t;
 
+const vector PLAYER_MINS = vec(-16, -16, -24);
+const vector PLAYER_MAXS = vec(16, 16, 32);
+
+const float BUTTON_JUMP = 2;
+
+// the engine's defaults for sv_gravity and so on
+const float GRAVITY = 800;
+const float STOPSPEED = 100;
+const float MAXSPEED = 320;
+const float ACCELERATE = 10;
+const float FRICTION = 4;
+const float WATERACCELERATE = 10;
+const float WATERFRICTION = 4;
+
 #endif

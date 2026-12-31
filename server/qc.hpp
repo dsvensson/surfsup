@@ -48,10 +48,15 @@ inline float qc_rint(float f)
 using entity = int;
 inline constexpr entity world = 0;
 
+inline constexpr float MOVE_NOMONSTERS = 1;
 void tracebox(vector start, vector mins, vector maxs, vector end, float nomonsters, entity ignore);
 extern float trace_allsolid, trace_startsolid, trace_fraction, trace_plane_dist;
 extern vector trace_endpos, trace_plane_normal;
 
+inline constexpr float CONTENT_EMPTY = -1;
+inline constexpr float CONTENT_SOLID = -2;
+inline constexpr float CONTENT_WATER = -3;
+inline constexpr float CONTENT_SLIME = -4;
 float pointcontents(vector point);
 
 void makevectors(vector angles);

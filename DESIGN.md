@@ -123,6 +123,14 @@ random keys with a `setpos` every few seconds:
   effect on the position.
 - For a move that starts inside of a brush entity the client's trace may report another of the solids it starts in
   than the server's does.
+- An FTE client predicts closely, not to the bit. Its hull trace works out where a move stops from the ends of the
+  whole move, ezQuake's from the piece of it that reaches the plane, and so they round differently: at coordinates in
+  the ten thousands the fraction of the same move differed by up to 0.0001. In the scripted sessions on the three maps,
+  with FTE `f937b9d88` on an ezQuake server, about one state in a hundred was corrected for it, by 0.024 units at most,
+  and by 0.073 with 75 ms of delay each way. FTE's `tracebox` also tests the brush entities that the server sends as
+  such, so a wall is there twice for it; a door that moves may be met where either has it, which was not tried. FTE's
+  own server does not load the mod: it keeps native game code out of a gamedir unless `com_gamedirnativecode` is 1,
+  and then lacks `map_global`, the first of the extensions that the mod asks for.
 - The engine keeps 64 commands. With more than that underway prediction stops until the server catches up.
 - The server may shorten a command that comes too early (`sv_speedcheck`), which is then corrected. This is from
   reading the engine; it never happened in a test.

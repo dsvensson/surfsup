@@ -1,5 +1,5 @@
-// The world as the server has it: its triggers, and its solid brush entities,
-// which tracebox meets as the csprogs' own.
+// The world as the server has it: its triggers, and its solid brush entities.
+// Each is an entity of the csprogs, which tracebox meets while it is solid.
 
 // Both lists are in the order of the server's entities, and end in world.
 static entity triggers, walls;
@@ -39,13 +39,18 @@ static entity World_Insert(entity list, entity e)
 }
 
 // self is the record that has arrived, in wire_record.
+//
+// FTE's tracebox meets only what setorigin has linked, by the box it had then:
+// the model's, if it was solid. ezQuake's goes by the fields alone.
 void World_Record(float isnew)
 {
 	self.kind = wire_record.kind;
 	self.box_mins = wire_record.mins;
 	self.box_maxs = wire_record.maxs;
-	self.origin = wire_record.origin;
-	self.modelindex = wire_record.model;
+	self.solid = SOLID_BSP;
+	setmodelindex(self, wire_record.model);
+	setorigin(self, wire_record.origin);
+	self.solid = SOLID_NOT; // until a trace is to meet it
 	self.v = wire_record.v;
 	self.a = wire_record.a;
 	self.f = wire_record.f;
@@ -114,8 +119,9 @@ static void World_Gather(vector mins, vector maxs)
 }
 
 // The server skips a brush entity whose box the box of the whole move, one unit
-// larger, does not touch. tracebox tests them all, and a clip hull can be solid
-// in the open far outside of its model: surf_radiosity has one that is.
+// larger, does not touch. So does FTE's tracebox, but ezQuake's tests them all,
+// and a clip hull can be solid in the open far outside of its model:
+// surf_radiosity has one that is.
 //
 // Otherwise the two differ only for a move that starts inside of a brush entity,
 // in which of the things that it starts in they report.

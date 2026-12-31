@@ -9,7 +9,8 @@ It plays `surf_mondrian`, `surf_radiosity` and `surf_utopia`. The maps are not i
 ## Get it
 
 Client and server must be a recent [snapshot of ezQuake](https://builds.quakeworld.nu/ezquake/snapshots/), of
-2026-12-29 or later. No release had what the mod uses when this was written.
+2026-12-29 or later. No release had what the mod uses when this was written. FTE can be the client too, on an ezQuake
+server; its own server does not load the mod.
 
 Each [build on GitHub](https://github.com/dsvensson/surfsup/actions/workflows/build.yml) has a `surfsup` folder for
 Windows x64, Linux x64 and Linux arm64 under its artifacts, to unpack where your Quake is. GitHub asks for a login to
@@ -50,6 +51,8 @@ Sliding on a ramp has a sound, higher and louder the faster, in steps of a penta
 - You hear your own slide only.
 - Spectators and demos get the engine's own view, without the HUD.
 - With `cl_pext_csqc 0` the client does without the mod's half. It still plays, but ramps feel wrong.
+- An FTE client is close to the server, not exact: about one move in a hundred is put right, by less than a tenth of
+  a unit.
 - The physics are fixed: `sv_gravity` and the like change nothing, and neither do the `pm_*` cvars.
 
 How it works, how it was tested and where it differs from the stock engine is in [DESIGN.md](DESIGN.md).

@@ -21,17 +21,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # fteqcc and the QuakeC VM of the tests are built from FTEQW's qclib, at
-      # the commit that ktx pins.
-      - uses: actions/checkout@v7
-        with:
-          repository: fte-team/fteqw
-          ref: f937b9d88f71fc4429db5fe56c6a98d922711b2e
-          sparse-checkout: engine/qclib
-          path: fteqw
-
+      # No fteqcc is installed, so the build fetches and builds the one it pins.
       - name: Configure
-        run: cmake -S . -B build -DFTEQW_SOURCE_DIR=fteqw
+        run: cmake -S . -B build
 
       - name: Build
         run: cmake --build build --config Release --parallel

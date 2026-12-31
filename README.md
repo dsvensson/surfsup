@@ -10,22 +10,19 @@ speed and time, and ramps that sing.
 
 ## Build and run
 
-You need CMake 3.25, a compiler for C and C++23, and two checkouts next to this one:
+You need CMake 3.25, a compiler for C and C++23, and git.
 
-| | for | elsewhere |
-|---|---|---|
-| `../fteqw-clean` (FTEQW) | building fteqcc, and the QuakeC VM of the tests | `-DFTEQW_SOURCE_DIR=...` |
-| `../ezquake-source` | the tests only, which need its commit `ca1fbbd9f` | `-DEZQUAKE_SOURCE_DIR=...` |
-
-`-DFTEQCC=...`, or the environment variable, names a ready-made fteqcc instead; without an FTEQW checkout there are
-then no tests. `-DQUAKE_MAPS_DIR=...` is where the tests find `surf_*.bsp`.
-
-    cmake -S . -B build -DQUAKE_MAPS_DIR=C:/quake/qw/maps
+    cmake -S . -B build
     cmake --build build --config Release
     ctest --test-dir build -C Release
     cmake --install build --config Release --prefix C:/quake/surfsup
 
-The last line puts `qwprogs.dll`, `csprogs.dat`, `server.cfg` and `sound/surf/` in the gamedir. The maps are not
+The csprogs is compiled by fteqcc: the one that the environment variable `FTEQCC` names, else one on the PATH, else
+one that the build fetches from FTEQW and compiles on the fly. The tests fetch what they compare with in the same way,
+FTE's QuakeC VM and ezQuake's own move code, each at a pinned commit. `-DSURFSUP_TESTS=OFF` leaves the tests out, and
+`-DQUAKE_MAPS_DIR=...` is where they find `surf_*.bsp`; without it the three that walk the maps are left out.
+
+The install puts `qwprogs.dll`, `csprogs.dat`, `server.cfg` and `sound/surf/` in the gamedir. The maps are not
 included. Then
 
     ezquake -basedir C:/quake +gamedir surfsup +map surf_utopia
@@ -34,16 +31,16 @@ is all there is to it, and the same options start a dedicated server, `ezquakesv
 that the mod needs, `sv_progtype 1` for a native module and `sv_bigcoords 1` for maps this large. A client that is
 connected must `disconnect` before `gamedir surfsup`.
 
-Client and server must be ezQuake with PR #1379, which `master` has since 2026-12-29 and no release had when this was
-written.
+Client and server must be a recent snapshot of ezQuake, of 2026-12-29 or later. No release had what the mod uses when
+this was written.
 
 Built and tested on Windows, with MSVC 19.52 and MinGW GCC 13.2, and on Linux x64 with GCC 13.3, where the tests pass
 and `csprogs.dat` and the samples come out the same byte for byte, but where no server has loaded the module yet. It
 needs the C++ library of GCC 13 there, which Ubuntu 24.04 and Debian 13 have.
 
-`.github/workflows/build.yml` builds on GitHub for Windows x64, Linux x64 and Linux arm64, with FTEQW's `engine/qclib`
-fetched at `f937b9d88`, and keeps a gamedir of each. The arm64 build passes its tests there and makes the same
-`csprogs.dat` and samples, but nobody has run it, and nobody has tried macOS.
+`.github/workflows/build.yml` builds on GitHub for Windows x64, Linux x64 and Linux arm64 and keeps a gamedir of each.
+The arm64 build passes its tests there and makes the same `csprogs.dat` and samples, but nobody has run it, and nobody
+has tried macOS.
 
 The HUD takes the place of the engine's and has no words. At the top is the horizontal speed, over a bar that is full
 at 3,500 units a second and marks the highest of the last seconds. Below is the clock: amber in the start zone, white

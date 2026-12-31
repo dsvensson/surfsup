@@ -1,8 +1,3 @@
-if(NOT TARGET qclib)
-	message(STATUS "tests: not built, they need a fteqw checkout in FTEQW_SOURCE_DIR")
-	return()
-endif()
-
 add_library(vm STATIC vm.cpp builtins.cpp)
 target_include_directories(vm PUBLIC "${CMAKE_SOURCE_DIR}")
 target_link_libraries(vm PUBLIC strict qclib)
@@ -21,10 +16,6 @@ target_link_libraries(portable PRIVATE vm)
 add_test(NAME csprogs COMMAND portable "${CMAKE_BINARY_DIR}/csprogs.dat")
 
 include(engine.cmake)
-if(NOT ENGINE)
-	message(STATUS "pmove_diff: not built, it needs an ezquake-source checkout in EZQUAKE_SOURCE_DIR")
-	return()
-endif()
 
 add_library(engine STATIC engine.c
 	"${ENGINE}/src/pmove.c" "${ENGINE}/src/pmovetst.c" "${ENGINE}/src/cmodel.c" "${ENGINE}/src/mathlib.c")

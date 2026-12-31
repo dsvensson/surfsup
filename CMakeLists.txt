@@ -19,6 +19,9 @@ else()
 		-Wall -Wextra -Wdouble-promotion -Wfloat-conversion -Werror -ffp-contract=off)
 endif()
 
+option(SURFSUP_TESTS "Build the tests" ON)
+
+include(cmake/fetch.cmake)
 include(cmake/fteqcc.cmake)
 include(cmake/csprogs.cmake)
 
@@ -62,7 +65,6 @@ install(TARGETS qwprogs RUNTIME DESTINATION . LIBRARY DESTINATION .)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/csprogs.dat" server.cfg DESTINATION .)
 install(FILES ${grains} DESTINATION sound/surf)
 
-option(SURFSUP_TESTS "Build the tests" ON)
 if(SURFSUP_TESTS)
 	enable_testing()
 	add_subdirectory(test)

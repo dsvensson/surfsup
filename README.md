@@ -42,7 +42,8 @@ and `csprogs.dat` and the samples come out the same byte for byte, but where no 
 needs the C++ library of GCC 13 there, which Ubuntu 24.04 and Debian 13 have.
 
 `.github/workflows/build.yml` builds on GitHub for Windows x64, Linux x64 and Linux arm64, with FTEQW's `engine/qclib`
-fetched at `f937b9d88`, and keeps a gamedir of each. Nobody has tried arm64 or macOS.
+fetched at `f937b9d88`, and keeps a gamedir of each. The arm64 build passes its tests there and makes the same
+`csprogs.dat` and samples, but nobody has run it, and nobody has tried macOS.
 
 The HUD takes the place of the engine's and has no words. At the top is the horizontal speed, over a bar that is full
 at 3,500 units a second and marks the highest of the last seconds. Below is the clock: amber in the start zone, white

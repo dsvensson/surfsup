@@ -29,16 +29,18 @@ static vector groundnormal; // valid while pm_onground is set
 
 // Half-Life maps clip players with a hull 72 units tall, whatever the box says.
 // The server skips brush entities that the box does not touch, so it must be
-// as tall; its width and mins alone choose and place the hull. It also skips
-// what the entity to ignore owns, and the world owns everything unowned: that
-// entity must be the player.
+// as tall; its width and mins alone choose and place the hull.
 const vector TRACE_MAXS = vec(16, 16, 48);
+
+// The server's SV_Trace against the world and the solid brush entities. Sets
+// the trace_* globals.
+void Trace(vector start, vector mins, vector maxs, vector end);
 
 static void PM_PlayerTrace(vector start, vector end)
 {
-	tracebox(start, PLAYER_MINS, TRACE_MAXS, end, MOVE_NOMONSTERS, self);
+	Trace(start, PLAYER_MINS, TRACE_MAXS, end);
 
-	// tracebox leaves these as the hull trace had them, or a rounding away
+	// Trace leaves these as the hull trace had them, or a rounding away
 	if (trace_allsolid != 0)
 		trace_startsolid = 1;
 	if (trace_startsolid != 0)
@@ -55,7 +57,7 @@ static float PM_TestPlayerPosition(vector pos)
 
 static float PM_PointContents_AllBSPs(vector p)
 {
-	tracebox(p, vec(0, 0, 0), vec(0, 0, 0), p, MOVE_NOMONSTERS, self);
+	Trace(p, vec(0, 0, 0), vec(0, 0, 0), p);
 	if (trace_startsolid != 0)
 		return CONTENT_SOLID;
 	return pointcontents(p);

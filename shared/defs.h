@@ -46,8 +46,16 @@ const vector PLAYER_MAXS = vec(16, 16, 32);
 
 const float BUTTON_JUMP = 2;
 
-// What a trigger does, by its v, a and f. A trigger is nothing but these, its
-// kind and its box.
+// What a client has to know of a trigger or a solid brush entity: all that
+// there is of a trigger, and for the other its box, origin v and model index f.
+// The box is the absmin and absmax that the server gives the entity.
+typedef struct {
+	float kind; // TRIGGER_* or RECORD_*
+	vector mins, maxs, v, a;
+	float f;
+} record_t;
+
+// what a trigger does, by its v, a and f
 const float TRIGGER_NONE = 0;
 const float TRIGGER_PUSH = 1;       // sets the velocity to v
 const float TRIGGER_TELEPORT = 2;   // puts the player at v, facing a, at rest
@@ -55,6 +63,12 @@ const float TRIGGER_HURT = 3;       // takes f health a second
 const float TRIGGER_START = 4;      // the clock starts on leaving it
 const float TRIGGER_CHECKPOINT = 5; // the run's zones are numbered f = 1, 2...
 const float TRIGGER_FINISH = 6;     // ...and this is the last
+const float RECORD_WALL = 7;
+const float RECORD_PLAYER = 8;      // not of the world: see shared/wire.c
+
+// what is to be sent again
+const float WIRE_WORLD = 1; // the player's spawn point and the number of records
+const float WIRE_CHANGED = 2;
 
 const float RUN_IDLE = 0;
 const float RUN_ARMED = 1; // in the start zone

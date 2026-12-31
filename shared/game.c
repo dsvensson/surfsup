@@ -3,7 +3,7 @@
 // so does a client that predicts.
 //
 // Whoever runs it sets spawn_origin and spawn_angles, ps and the input_*
-// globals, and provides Touch_Triggers.
+// globals, and provides Trace and Touch_Triggers.
 
 // the player's spawn point
 vector spawn_origin, spawn_angles;

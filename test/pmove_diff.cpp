@@ -285,7 +285,7 @@ static State random_start(const std::vector<vector> &spawns)
 	const bool anywhere = chance(16);
 	for (int tries = 0; tries < 1000; tries++) {
 		s.origin = {between(mins.x, maxs.x), between(mins.y, maxs.y), between(mins.z, maxs.z)};
-		tracebox(s.origin, PLAYER_MINS, PLAYER_MAXS, s.origin, MOVE_NOMONSTERS, self);
+		Trace(s.origin, PLAYER_MINS, PLAYER_MAXS, s.origin);
 		if (in_world(s.origin) && (anywhere || trace_startsolid == 0))
 			break;
 	}

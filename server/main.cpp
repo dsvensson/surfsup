@@ -35,6 +35,7 @@ static const gameData_t *init()
 		{"runstandardplayerphysics", G_RUNSTANDARDPLAYERPHYSICS},
 		{"MapExtFieldPtr", G_MAPEXTFIELDPTR},
 		{"SetExtFieldPtr", G_SETEXTFIELDPTR},
+		{"setsendneeded", G_SETSENDNEEDED},
 	};
 	for (const auto &e : extensions)
 		if (!map_extension(e.name, e.call))
@@ -72,11 +73,8 @@ static void clear_edict(entity e)
 // Puts a player where the shared code works on it.
 static void load_player(entity player)
 {
-	const entvars_t &spot = spawn_point(player);
-	spawn_origin = spot.origin + vec(0, 0, 1);
-	spawn_angles = spot.angles;
-
-	self = player;
+	set_spawn_point(player);
+	moving = player;
 	ps = entities[player].state;
 	ps.origin = entities[player].v.origin;
 	ps.velocity = entities[player].v.velocity;
@@ -109,6 +107,7 @@ static void respawn(entity player)
 	load_player(player);
 	Respawn();
 	store_player(player);
+	entities[player].breaks++;
 	face(player, spawn_angles);
 }
 
@@ -147,8 +146,15 @@ static void announce_finish(entity player)
 	bprint(std::format("{} finished in {}:{:02}.{:03}\n", name, ms / 60000, ms / 1000 % 60, ms % 1000).c_str());
 }
 
-static void run_command(entity player)
+static void run_command(entity player, int sequence)
 {
+	Entity &p = entities[player];
+	// After too many lost packets the server repeats the last command it has, or
+	// skips some; and between two commands a mover may push the player.
+	if (sequence != p.sequence + 1 || p.v.origin != p.state.origin || p.v.velocity != p.state.velocity)
+		p.breaks++;
+	p.sequence = sequence;
+
 	load_player(player);
 	Game_Command();
 	store_player(player);
@@ -160,6 +166,7 @@ static void run_command(entity player)
 		face(player, event_angles);
 	if (bit(events, EVENT_FINISH))
 		announce_finish(player);
+	send_player(player);
 }
 
 static float argument(int i)
@@ -180,6 +187,7 @@ static void setpos(entity player)
 	ps.velocity = vec(0, 0, 0);
 	pm_onground = 0;
 	store_player(player);
+	entities[player].breaks++;
 	face(player, angles);
 }
 
@@ -223,7 +231,7 @@ EXPORT void dllEntry(intptr_t (*server)(intptr_t call, ...))
 	syscall = server;
 }
 
-EXPORT intptr_t vmMain(int command, int arg0, int, int, int, int, int, int, int, int, int, int, int)
+EXPORT intptr_t vmMain(int command, int arg0, int arg1, int, int, int, int, int, int, int, int, int, int)
 {
 	const entity subject = to_entity(globals.self);
 
@@ -249,10 +257,16 @@ EXPORT intptr_t vmMain(int command, int arg0, int, int, int, int, int, int, int,
 		return 0;
 	case GAME_CLIENT_RUNCOMMAND:
 		if (arg0 == 0)
-			run_command(subject);
+			run_command(subject, arg1);
 		else
 			runstandardplayerphysics(subject);
 		return 0;
+
+	case GAME_START_FRAME:
+		send_movers();
+		return 0;
+	case GAME_EDICT_CSQCSEND:
+		return send(subject, to_entity(globals.other), arg0);
 
 	// the movers' only
 	case GAME_EDICT_THINK:

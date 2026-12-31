@@ -18,6 +18,7 @@ static void travel(entity e, vector to, int state)
 	v.velocity = way * (1 / seconds);
 	v.nextthink = v.ltime + seconds;
 	entities[e].mover.state = state;
+	send_movers(); // its first step may be in the frame that has begun
 }
 
 static void arrive(entity e, vector at, int state)
@@ -65,6 +66,7 @@ void mover_blocked(entity e, entity player)
 	if (m.is_button)
 		return;
 	entities[player].state.health -= m.damage;
+	entities[player].breaks++;
 	if (m.state == LEAVING && m.wait >= 0)
 		travel(e, m.home, RETURNING);
 	else if (m.state == RETURNING)

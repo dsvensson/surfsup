@@ -16,6 +16,10 @@ target_link_libraries(dialect PRIVATE vm)
 add_dependencies(dialect dialect_dat)
 add_test(NAME dialect COMMAND dialect "${CMAKE_CURRENT_BINARY_DIR}/dialect.dat")
 
+add_executable(portable portable.cpp)
+target_link_libraries(portable PRIVATE vm)
+add_test(NAME csprogs COMMAND portable "${CMAKE_BINARY_DIR}/csprogs.dat")
+
 include(engine.cmake)
 if(NOT ENGINE)
 	message(STATUS "pmove_diff: not built, it needs an ezquake-source checkout in EZQUAKE_SOURCE_DIR")

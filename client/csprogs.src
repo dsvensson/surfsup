@@ -1,0 +1,14 @@
+csprogs.dat
+
+// plain version 6 bytecode, which is all that ezQuake's VM runs
+#pragma target id
+
+fteextensions.qc
+../shared/defs.h
+../shared/pmove.c
+../shared/game.c
+../shared/wire.c
+world.c
+input.c
+check.c
+main.c

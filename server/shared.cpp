@@ -4,18 +4,22 @@
 
 #include "shared/pmove.c"
 #include "shared/game.c"
+#include "shared/wire.c"
 
-entity self, trace_ent;
+entity moving;
+entity trace_ent;
 float trace_allsolid, trace_startsolid, trace_fraction, trace_plane_dist;
 vector trace_endpos, trace_plane_normal;
 vector v_forward, v_right, v_up;
 float input_timelength, input_buttons;
 vector input_angles, input_movevalues;
 
-void tracebox(vector start, vector mins, vector maxs, vector end, float nomonsters, entity ignore)
+// The server also skips what the entity to ignore owns, and the world owns
+// everything unowned: to ignore none is to ignore every brush entity.
+void Trace(vector start, vector mins, vector maxs, vector end)
 {
-	trap(G_TRACECAPSULE, start.x, start.y, start.z, end.x, end.y, end.z, static_cast<int>(nomonsters),
-		ignore, mins.x, mins.y, mins.z, maxs.x, maxs.y, maxs.z);
+	trap(G_TRACECAPSULE, start.x, start.y, start.z, end.x, end.y, end.z, MOVE_NOMONSTERS,
+		moving, mins.x, mins.y, mins.z, maxs.x, maxs.y, maxs.z);
 	trace_allsolid = globals.trace_allsolid;
 	trace_startsolid = globals.trace_startsolid;
 	trace_fraction = globals.trace_fraction;

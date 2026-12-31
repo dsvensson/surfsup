@@ -23,7 +23,7 @@ include(cmake/fteqcc.cmake)
 include(cmake/csprogs.cmake)
 
 # The server module. ezQuake looks for qwprogs.dll, .so or .dylib in the gamedir.
-add_library(qwprogs SHARED server/main.cpp server/mover.cpp server/shared.cpp server/world.cpp)
+add_library(qwprogs SHARED server/main.cpp server/mover.cpp server/send.cpp server/shared.cpp server/world.cpp)
 target_include_directories(qwprogs PRIVATE "${CMAKE_SOURCE_DIR}")
 target_link_libraries(qwprogs PRIVATE strict)
 set_target_properties(qwprogs PROPERTIES
@@ -37,8 +37,14 @@ elseif(MINGW)
 	target_link_options(qwprogs PRIVATE -static)
 endif()
 
+# The client's half
+add_csprogs(csprogs client/csprogs.src SOURCES client/fteextensions.qc
+	shared/defs.h shared/pmove.c shared/game.c shared/wire.c
+	client/world.c client/input.c client/check.c client/main.c)
+
 # cmake --install <build> --prefix <gamedir>
 install(TARGETS qwprogs RUNTIME DESTINATION . LIBRARY DESTINATION .)
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/csprogs.dat" DESTINATION .)
 
 option(SURFSUP_TESTS "Build the tests" ON)
 if(SURFSUP_TESTS)

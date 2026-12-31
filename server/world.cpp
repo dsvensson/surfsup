@@ -15,7 +15,7 @@
 using Keys = std::map<std::string, std::string>;
 
 // What the map has, each in the order of the entities.
-static std::vector<entity> starts, routes, markers, destinations, triggers, movers, all;
+static std::vector<entity> starts, routes, markers, destinations, triggers, movers, walls, all;
 
 static const char *text(const Keys &keys, const char *key)
 {
@@ -121,6 +121,7 @@ static void func_wall(entity e, const Keys &keys)
 	entities[e].v.solid = SOLID_BSP;
 	entities[e].v.movetype = MOVETYPE_PUSH;
 	brush(e, keys);
+	walls.push_back(e);
 }
 
 static void func_illusionary(entity e, const Keys &keys)
@@ -141,7 +142,7 @@ static void add_trigger(entity e, float kind)
 	triggers.push_back(e);
 }
 
-static Trigger &brush_trigger(entity e, const Keys &keys, float kind)
+static record_t &brush_trigger(entity e, const Keys &keys, float kind)
 {
 	setmodel(e, keep(text(keys, "model"))); // for its size
 	setorigin(e, vector3(keys, "origin"));
@@ -177,7 +178,7 @@ void Touch_Triggers()
 {
 	for (entity e : triggers) {
 		Entity &touched = entities[e];
-		const Trigger &t = touched.trigger;
+		const record_t &t = touched.trigger;
 		if (Touch(t.kind, t.mins, t.maxs, t.v, t.a, t.f) == 0)
 			continue;
 		if (touched.wait != 0 && globals.time >= touched.ready) {
@@ -308,7 +309,7 @@ static void link_teleporters()
 {
 	std::string missing;
 	for (entity e : triggers) {
-		Trigger &t = entities[e].trigger;
+		record_t &t = entities[e].trigger;
 		if (t.kind != TRIGGER_TELEPORT)
 			continue;
 		const entity to = find(destinations, entities[e].target);
@@ -329,7 +330,7 @@ static void link_route()
 {
 	if (routes.empty())
 		return;
-	Trigger *last = nullptr;
+	record_t *last = nullptr;
 	float count = 0;
 	for (entity e = find(markers, entities[routes[0]].target); e != world; e = find(markers, entities[e].target)) {
 		if (entities[e].trigger.kind != TRIGGER_NONE)
@@ -364,7 +365,7 @@ static void link_counter()
 	for (entity e : triggers) {
 		if (entities[e].wait == 0)
 			continue; // not a trigger_multiple
-		Trigger &t = entities[e].trigger;
+		record_t &t = entities[e].trigger;
 		if (last_target(e) == "counter_start") {
 			t.kind = TRIGGER_START;
 		} else if (last_target(e) == "counter_off") {
@@ -377,7 +378,7 @@ static void link_counter()
 static void print_zones()
 {
 	for (entity e : triggers) {
-		const Trigger &t = entities[e].trigger;
+		const record_t &t = entities[e].trigger;
 		if (t.kind < TRIGGER_START)
 			continue;
 		const char *name = t.kind == TRIGGER_START ? "start" : t.kind == TRIGGER_FINISH ? "finish" : "checkpoint";
@@ -391,8 +392,9 @@ void load_entities()
 	Keys keys;
 	std::map<std::string, int> unknown;
 
-	for (auto *list : {&starts, &routes, &markers, &destinations, &triggers, &movers, &all})
+	for (auto *list : {&starts, &routes, &markers, &destinations, &triggers, &movers, &walls, &all})
 		list->clear();
+	add_player_senders();
 	while (read_entity(keys)) {
 		const std::string classname = text(keys, "classname");
 		if (!spawn_entity(classname, keys))
@@ -405,11 +407,17 @@ void load_entities()
 	link_route();
 	link_counter();
 	print_zones();
+	send_world(triggers, walls);
 }
 
-const entvars_t &spawn_point(entity player)
+// Where the shared code puts the player on a respawn.
+void set_spawn_point(entity player)
 {
+	entity spot = world;
 	if (!routes.empty())
-		return entities[routes[0]].v;
-	return entities[starts.empty() ? world : starts[static_cast<size_t>(player - 1) % starts.size()]].v;
+		spot = routes[0];
+	else if (!starts.empty())
+		spot = starts[static_cast<size_t>(player - 1) % starts.size()];
+	spawn_origin = entities[spot].v.origin + vec(0, 0, 1);
+	spawn_angles = entities[spot].v.angles;
 }

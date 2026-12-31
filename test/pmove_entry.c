@@ -3,6 +3,12 @@ float num_triggers;
 float trigger_kind[8], trigger_f[8];
 vector trigger_mins[8], trigger_maxs[8], trigger_v[8], trigger_a[8];
 
+// The test's tracebox is the server's.
+void Trace(vector start, vector mins, vector maxs, vector end)
+{
+	tracebox(start, mins, maxs, end, MOVE_NOMONSTERS, self);
+}
+
 void Touch_Triggers(void)
 {
 	for (float i = 0; i < num_triggers; i += 1) {

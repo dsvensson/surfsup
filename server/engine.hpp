@@ -27,6 +27,8 @@ enum game_import_t {
 	G_CVAR = 21,
 	G_POINTCONTENTS = 27,
 	G_GETINFOKEY = 34,
+	G_WRITEBYTE = 37,
+	G_WRITELONG = 40,
 	G_CMD_ARGC = 56,
 	G_CMD_ARGV = 57,
 	G_TRACECAPSULE = 58, // traces a box, whatever the name
@@ -40,6 +42,7 @@ enum game_import_t {
 	G_RUNSTANDARDPLAYERPHYSICS,
 	G_MAPEXTFIELDPTR,
 	G_SETEXTFIELDPTR,
+	G_SETSENDNEEDED,
 };
 
 enum game_export_t {
@@ -160,6 +163,11 @@ inline constexpr int FL_ONGROUND = 512;
 
 inline constexpr int PRINT_HIGH = 2;
 
+inline constexpr int MOVE_NOMONSTERS = 1;
+
+inline constexpr int MSG_CSQC = 5; // what GAME_EDICT_CSQCSEND writes
+inline constexpr float PVSF_IGNOREPVS = 3;
+
 // The server passes this function to dllEntry. Every argument is one machine
 // word, a float its bits.
 extern intptr_t (*syscall)(intptr_t call, ...);
@@ -205,6 +213,12 @@ inline bool map_global(const char *name, vector *v) { return trap(G_MAPGLOBAL, n
 inline void enable_run_client_command() { trap(G_ENABLERUNCLIENTCOMMAND, 1); }
 inline void runstandardplayerphysics(entity e) { trap(G_RUNSTANDARDPLAYERPHYSICS, e); }
 inline intptr_t map_ext_field(const char *name) { return trap(G_MAPEXTFIELDPTR, name); }
+
+// asks for GAME_EDICT_CSQCSEND, which may well come once for several of these; client 0 is all
+inline void set_send_needed(entity e, int flags, entity client) { trap(G_SETSENDNEEDED, e, flags, client); }
+inline void write_byte(int value) { trap(G_WRITEBYTE, MSG_CSQC, value); }
+inline void write_float(float value) { trap(G_WRITELONG, MSG_CSQC, value); }
+
 inline void set_ext_field(const void *entity_data, intptr_t field, float value)
 {
 	trap(G_SETEXTFIELDPTR, entity_data, field, &value, sizeof value);

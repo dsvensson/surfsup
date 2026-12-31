@@ -1,0 +1,42 @@
+#ifndef DEFS_H
+#define DEFS_H
+
+// Shared code is C as fteqcc compiles it, into version 6 bytecode, and is also
+// compiled as C++ through server/qc.hpp. Both must compute the same bits;
+// test/dialect.c tries each construct used here in both.
+//
+// - Types are float, vector and structs of them. No int, double, pointer,
+//   array, switch (C++ has none on floats) or recursion.
+// - Float literals carry f and have no exponent: fteqcc cannot read 1e-3f.
+// - Vectors are written vec(x, y, z), flags tested with bit(x, FLAG).
+// - Conditions are comparisons. fteqcc branches on the bits of x in if (!x),
+//   where -0 is not zero.
+// - Write 0.0f - x, not -x: fteqcc compiles it so, and it is +0 for x = 0.
+//   Negative literals and -v of a vector are fine.
+// - Never scale a vector in place by its own component, v = v * v.x: ezQuake's
+//   VM overwrites v.x before it scales y and z. Copy the component first.
+//   The test's loader finds these in the bytecode.
+// - One call with side effects per expression: C++ does not order them.
+// - A global with an initialiser is a constant; set the others in code.
+// - Where the engine compares a float with a double constant, write the
+//   comparison that is exact in float: n.z < 0.7 is n.z <= 0.7f, and
+//   d < -0.1 is d <= -0.1f.
+//
+// Precedence, block scope and short-circuit && and || are C's, by the flags in
+// cmake/csprogs.cmake.
+//
+// Client code may also use arrays, but must read a vector array's element in a
+// statement of its own: fteqcc loses y and z across another call or element.
+
+#ifdef __FTEQCC__
+#define vec(x, y, z) [x, y, z]
+#define bit(x, flag) (((x) & (flag)) != 0)
+#endif
+
+typedef struct {
+	vector origin, velocity;
+	float jump_held, waterjumptime, health;
+	float run_state, run_time, run_next;
+} pstate_t;
+
+#endif

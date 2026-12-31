@@ -1,0 +1,7 @@
+dialect.dat
+
+// plain version 6 bytecode, which is all that ezQuake's VM runs
+#pragma target id
+
+../client/fteextensions.qc
+dialect.c

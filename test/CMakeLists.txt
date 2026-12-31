@@ -32,7 +32,8 @@ else()
 	target_compile_options(engine PRIVATE -w -ffp-contract=off)
 endif()
 
-add_csprogs(pmove_dat test/pmove.src SOURCES client/fteextensions.qc shared/defs.h shared/pmove.c test/pmove_entry.c)
+add_csprogs(pmove_dat test/pmove.src SOURCES client/fteextensions.qc shared/defs.h shared/pmove.c shared/game.c
+	test/pmove_entry.c)
 add_executable(pmove_diff pmove_diff.cpp world.cpp)
 target_link_libraries(pmove_diff PRIVATE vm engine)
 add_dependencies(pmove_diff pmove_dat)

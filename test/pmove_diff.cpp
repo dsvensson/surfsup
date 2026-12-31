@@ -1,6 +1,8 @@
 // Walks a map with ezQuake's own pmove.c, patched, and, from the same state and input at
 // every step, with shared/pmove.c natively and as bytecode. All three must
-// agree on every bit.
+// agree on every bit. Along each walk a second player takes the same commands
+// among triggers, which the engine knows nothing of: there C++ and bytecode
+// must agree.
 
 #include "server/qc.hpp"
 #include "vm.hpp"
@@ -8,6 +10,7 @@
 
 #include "shared/defs.h"
 #include "shared/pmove.c"
+#include "shared/game.c"
 
 extern "C" {
 #include "engine.h"
@@ -78,23 +81,47 @@ template <class Move> static State native(const State &from, Move move)
 	ps.velocity = from.velocity;
 	ps.jump_held = from.jump_held;
 	ps.waterjumptime = from.waterjumptime;
+	ps.health = 100;
 	move();
 	return {ps.origin, ps.velocity, ps.jump_held, ps.waterjumptime, pm_onground, pm_waterlevel, pm_watertype};
 }
+
+struct Trigger {
+	float kind;
+	vector mins, maxs, v, a;
+	float f;
+};
+static constexpr std::size_t MAX_TRIGGERS = 8; // as in pmove_entry.c
+static std::vector<Trigger> triggers;
+static unsigned touched; // a bit for each kind
+
+void Touch_Triggers()
+{
+	for (const Trigger &t : triggers)
+		if (Touch(t.kind, t.mins, t.maxs, t.v, t.a, t.f) != 0)
+			touched |= 1u << static_cast<int>(t.kind);
+}
+
+// All that a command leaves behind.
+struct Outcome {
+	pstate_t state;
+	float onground, waterlevel, watertype, events;
+	vector event_angles;
+	float event_time;
+};
 
 struct Bytecode {
 	explicit Bytecode(const char *dat) : vm(dat) {}
 
 	State run(const State &from, unsigned function, float parm = 0) const
 	{
-		put(timelength, input_timelength);
-		put(buttons, input_buttons);
-		put(angles, input_angles);
-		put(movevalues, input_movevalues);
+		put_input();
+		put(num_triggers, 0.0f);
 		put(origin, from.origin);
 		put(velocity, from.velocity);
 		put(jump_held, from.jump_held);
 		put(waterjumptime, from.waterjumptime);
+		put(health, 100.0f);
 		*vm.parm(0) = parm;
 		vm.call(function);
 		State to;
@@ -108,18 +135,59 @@ struct Bytecode {
 		return to;
 	}
 
+	// with triggers and spawn_origin as they are natively
+	Outcome run(const pstate_t &from) const
+	{
+		put_input();
+		put(num_triggers, static_cast<float>(triggers.size()));
+		for (std::size_t i = 0; i < triggers.size(); i++) {
+			put(trigger_kind + i, triggers[i].kind);
+			put(trigger_mins + 3 * i, triggers[i].mins);
+			put(trigger_maxs + 3 * i, triggers[i].maxs);
+			put(trigger_v + 3 * i, triggers[i].v);
+			put(trigger_a + 3 * i, triggers[i].a);
+			put(trigger_f + i, triggers[i].f);
+		}
+		put(spawn, spawn_origin);
+		put(facing, spawn_angles);
+		put(origin, from); // the whole of ps
+		vm.call(command);
+		Outcome to;
+		std::memcpy(&to.state, origin, sizeof to.state);
+		to.onground = *onground;
+		to.waterlevel = *waterlevel;
+		to.watertype = *watertype;
+		to.events = *event_bits;
+		std::memcpy(&to.event_angles, face, sizeof to.event_angles);
+		to.event_time = *time;
+		return to;
+	}
+
 	Vm vm;
-	unsigned step = vm.function("PM_Step"), move = vm.function("PM_Move");
+	unsigned step = vm.function("PM_Step"), command = vm.function("Game_Command");
 
 private:
 	template <class T> static void put(float *global, const T &value) { std::memcpy(global, &value, sizeof value); }
+
+	void put_input() const
+	{
+		put(timelength, input_timelength);
+		put(buttons, input_buttons);
+		put(angles, input_angles);
+		put(movevalues, input_movevalues);
+	}
 
 	float *timelength = vm.global("input_timelength"), *buttons = vm.global("input_buttons"),
 		  *angles = vm.global("input_angles"), *movevalues = vm.global("input_movevalues"),
 		  *origin = vm.global("ps.origin"), *velocity = vm.global("ps.velocity"),
 		  *jump_held = vm.global("ps.jump_held"), *waterjumptime = vm.global("ps.waterjumptime"),
 		  *onground = vm.global("pm_onground"), *waterlevel = vm.global("pm_waterlevel"),
-		  *watertype = vm.global("pm_watertype");
+		  *watertype = vm.global("pm_watertype"), *health = vm.global("ps.health"),
+		  *num_triggers = vm.global("num_triggers"), *trigger_kind = vm.global("trigger_kind[0]"),
+		  *trigger_mins = vm.global("trigger_mins[0]"), *trigger_maxs = vm.global("trigger_maxs[0]"),
+		  *trigger_v = vm.global("trigger_v[0]"), *trigger_a = vm.global("trigger_a[0]"),
+		  *trigger_f = vm.global("trigger_f[0]"), *spawn = vm.global("spawn_origin"), *facing = vm.global("spawn_angles"),
+		  *event_bits = vm.global("events"), *face = vm.global("event_angles"), *time = vm.global("event_time");
 };
 
 // ---- the player ----
@@ -264,6 +332,109 @@ static bool agree(const char *what, long long step, const engine_cmd_t &cmd, con
 	return false;
 }
 
+// ---- the second player, among triggers ----
+
+struct Gamer {
+	// Puts a trigger where the player is about to be, often the one that the run needs next.
+	void add_trigger()
+	{
+		const vector ahead = ps.origin + ps.velocity * between(0, 0.2f);
+		const vector size{between(0, 64), between(0, 64), between(0, 64)};
+		Trigger t{};
+		t.mins = ahead - size;
+		t.maxs = ahead + size;
+		if (chance(2)) {
+			t.kind = static_cast<float>(1 + below(6));
+			t.f = static_cast<float>(1 + below(4));
+		} else if (ps.run_state == RUN_RUNNING) {
+			t.kind = ps.run_next < 3 ? TRIGGER_CHECKPOINT : TRIGGER_FINISH;
+			t.f = ps.run_next;
+		} else {
+			t.kind = TRIGGER_START;
+		}
+		if (t.kind == TRIGGER_PUSH)
+			t.v = vector{between(-2000, 2000), between(-2000, 2000), between(-500, 2000)};
+		if (t.kind == TRIGGER_TELEPORT)
+			t.v = chance(2) ? spawn_origin : spawn_origin + vector{between(-64, 64), between(-64, 64), between(0, 64)};
+		if (t.kind == TRIGGER_HURT)
+			t.f = between(10, 20000);
+		t.a = vector{between(-90, 90), between(-180, 180), 0};
+		if (around.size() == MAX_TRIGGERS)
+			around.erase(around.begin());
+		around.push_back(t);
+	}
+
+	void start_walk(vector origin)
+	{
+		spawn_origin = origin;
+		spawn_angles = vec(0, between(-180, 180), 0);
+		Respawn();
+		state = ps;
+		around.clear();
+	}
+
+	// One command, already in the input_* globals.
+	bool command(const Bytecode &bytecode, long long step, const engine_cmd_t &cmd)
+	{
+		ps = state;
+		if (chance(16))
+			add_trigger();
+		touched = 0;
+		triggers = around;
+		Game_Command();
+		const Outcome native{ps, pm_onground, pm_waterlevel, pm_watertype, events, event_angles, event_time};
+		const Outcome vm = bytecode.run(state);
+		triggers.clear(); // the engine is compared without
+
+		commands++;
+		for (unsigned kind = 0; kind < touches.size(); kind++)
+			touches[kind] += touched >> kind & 1;
+		out_of_order += (touched >> 5 & 3) != 0 && !bit(events, EVENT_SPLIT + EVENT_FINISH);
+		splits += bit(events, EVENT_SPLIT);
+		finishes += bit(events, EVENT_FINISH);
+		respawns += bit(events, EVENT_FACE) && !(touched >> 2 & 1);
+
+		if (std::memcmp(&native, &vm, sizeof vm) != 0) {
+			std::printf("Game_Command differs near step %lld, among %zu triggers, touched %#x\n", step, around.size(),
+				touched);
+			print(cmd);
+			print("from", std::bit_cast<Values>(Outcome{state, 0, 0, 0, 0, {}, 0}));
+			print("shared, C++", std::bit_cast<Values>(native));
+			print("shared, bytecode", std::bit_cast<Values>(vm));
+			return false;
+		}
+		state = native.state;
+		if (!in_world(state.origin))
+			start_walk(spawn_origin);
+		return true;
+	}
+
+	void report() const
+	{
+		std::printf("%lld commands among triggers; touched push %lld, teleport %lld, hurt %lld, start %lld, "
+			"checkpoint %lld, finish %lld\n", commands, touches[1], touches[2], touches[3], touches[4], touches[5],
+			touches[6]);
+		std::printf("%lld respawns, %lld splits, %lld finishes, %lld commands in zones that were not next\n", respawns,
+			splits, finishes, out_of_order);
+	}
+
+	pstate_t state{};
+	std::vector<Trigger> around;
+	std::array<long long, 7> touches{};
+	long long commands = 0, respawns = 0, splits = 0, finishes = 0, out_of_order = 0;
+
+private:
+	using Values = std::array<float, sizeof(Outcome) / sizeof(float)>;
+	static void print(const engine_cmd_t &cmd) { ::print(cmd); }
+	static void print(const char *who, const Values &values)
+	{
+		std::printf("  %-18s", who);
+		for (float f : values)
+			std::printf(" %.9g", static_cast<double>(f));
+		std::printf("\n");
+	}
+};
+
 // What one patch changes in the engine's steps.
 struct Effect {
 	void add(long long step, const State &without, const State &with)
@@ -328,6 +499,8 @@ int main(int argc, char **argv)
 	Engine_BrushBounds(0, &bounds_mins.x, &bounds_maxs.x);
 	const std::vector<vector> spawns = spawn_points();
 	rng.seed(seed);
+	Gamer gamer;
+	std::mt19937 gamer_rng(seed); // its own, so that it does not change the walks
 
 	Effect in_float{"engine_float"}, svtrace{"engine_svtrace"};
 	int walks = 0, failures = 0;
@@ -335,6 +508,9 @@ int main(int argc, char **argv)
 		State state = random_start(spawns);
 		Player player;
 		int still = 0;
+		std::swap(rng, gamer_rng);
+		gamer.start_walk(state.origin);
+		std::swap(rng, gamer_rng);
 		for (int length = 100 + below(2000); length > 0 && still < 200 && in_world(state.origin); length--) {
 			const engine_cmd_t cmd = player.next();
 			const State start = state;
@@ -355,7 +531,13 @@ int main(int argc, char **argv)
 					bytecode.run(from, bytecode.step, frametime));
 			}
 			if (ok)
-				ok = agree("PM_Move", step, cmd, start, state, native(start, PM_Move), bytecode.run(start, bytecode.move));
+				ok = agree("Game_Command", step, cmd, start, state, native(start, Game_Command),
+					bytecode.run(start, bytecode.command));
+			if (ok) {
+				std::swap(rng, gamer_rng);
+				ok = gamer.command(bytecode, step, cmd);
+				std::swap(rng, gamer_rng);
+			}
 			if (!ok) {
 				failures++;
 				break;
@@ -366,6 +548,7 @@ int main(int argc, char **argv)
 
 	std::printf("%lld steps in %d walks from %zu spawn points, %d brush models: %s\n", steps, walks, spawns.size(),
 		Engine_NumBrushes(), failures ? "DIFFERENT" : "identical");
+	gamer.report();
 	in_float.report();
 	svtrace.report();
 	return failures != 0;

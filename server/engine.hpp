@@ -21,6 +21,7 @@ enum game_import_t {
 	G_SETORIGIN = 9,
 	G_SETSIZE = 10,
 	G_SETMODEL = 11,
+	G_BPRINT = 12,
 	G_SPRINT = 13,
 	G_LOCALCMD = 20,
 	G_CVAR = 21,
@@ -154,6 +155,7 @@ inline constexpr float SOLID_SLIDEBOX = 3;
 inline constexpr float SOLID_BSP = 4; // only with MOVETYPE_PUSH
 
 inline constexpr int FL_CLIENT = 8;
+inline constexpr int FL_ITEM = 256;
 inline constexpr int FL_ONGROUND = 512;
 
 inline constexpr int PRINT_HIGH = 2;
@@ -189,6 +191,7 @@ inline void setsize(entity e, vector mins, vector maxs)
 }
 
 inline void sprint(entity client, const char *text) { trap(G_SPRINT, client, PRINT_HIGH, text, 0); }
+inline void bprint(const char *text) { trap(G_BPRINT, PRINT_HIGH, text, 0); }
 inline void localcmd(const char *text) { trap(G_LOCALCMD, text); }
 inline int argc() { return static_cast<int>(trap(G_CMD_ARGC)); }
 inline void argv(int i, char *value, int size) { trap(G_CMD_ARGV, i, value, size); }

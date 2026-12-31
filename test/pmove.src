@@ -6,4 +6,5 @@ pmove.dat
 ../client/fteextensions.qc
 ../shared/defs.h
 ../shared/pmove.c
+../shared/game.c
 pmove_entry.c

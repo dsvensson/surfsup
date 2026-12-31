@@ -2,17 +2,20 @@
 
 #include <cstdlib>
 #include <format>
+#include <limits>
 #include <map>
 #include <set>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "game.hpp"
 
 using Keys = std::map<std::string, std::string>;
 
-static std::vector<entity> starts;
+// What the map has, each in the order of the entities.
+static std::vector<entity> starts, routes, markers, destinations, triggers, movers, all;
 
 static const char *text(const Keys &keys, const char *key)
 {
@@ -20,9 +23,11 @@ static const char *text(const Keys &keys, const char *key)
 	return it == keys.end() ? "" : it->second.c_str();
 }
 
-static float number(const Keys &keys, const char *key)
+// A key that is absent or 0 has the default.
+static float number(const Keys &keys, const char *key, float unset = 0)
 {
-	return std::strtof(text(keys, key), nullptr);
+	const float value = std::strtof(text(keys, key), nullptr);
+	return value == 0 ? unset : value;
 }
 
 static vector vector3(const Keys &keys, const char *key)
@@ -30,6 +35,37 @@ static vector vector3(const Keys &keys, const char *key)
 	vector v = {};
 	std::istringstream(text(keys, key)) >> v.x >> v.y >> v.z;
 	return v;
+}
+
+static vector angles(const Keys &keys)
+{
+	return keys.contains("angles") ? vector3(keys, "angles") : vec(0, number(keys, "angle"), 0);
+}
+
+// Quake's SetMovedir
+static vector direction(const Keys &keys)
+{
+	const vector a = angles(keys);
+	if (a == vec(0, -1, 0))
+		return vec(0, 0, 1);
+	if (a == vec(0, -2, 0))
+		return vec(0, 0, -1);
+	makevectors(a);
+	return v_forward;
+}
+
+static const char *keep(const char *string) // for pointers that stay
+{
+	static std::set<std::string> strings;
+	return strings.insert(string).first->c_str();
+}
+
+static entity find(const std::vector<entity> &among, std::string_view targetname)
+{
+	for (entity e : among)
+		if (!targetname.empty() && entities[e].targetname == targetname)
+			return e;
+	return world;
 }
 
 static void worldspawn(entity, const Keys &)
@@ -57,16 +93,21 @@ static void worldspawn(entity, const Keys &)
 
 static void info_player_start(entity e, const Keys &keys)
 {
-	entvars_t &v = entities[e].v;
-	v.origin = vector3(keys, "origin");
-	v.angles = keys.contains("angles") ? vector3(keys, "angles") : vec(0, number(keys, "angle"), 0);
+	entities[e].v.origin = vector3(keys, "origin");
+	entities[e].v.angles = angles(keys);
 	starts.push_back(e);
+}
+
+static void info_teleport_destination(entity e, const Keys &keys)
+{
+	entities[e].v.origin = vector3(keys, "origin");
+	entities[e].v.angles = angles(keys);
+	destinations.push_back(e);
 }
 
 static void brush(entity e, const Keys &keys)
 {
-	static std::set<std::string> names; // the server keeps pointers to them
-	setmodel(e, names.insert(text(keys, "model")).first->c_str());
+	setmodel(e, keep(text(keys, "model")));
 	setorigin(e, vector3(keys, "origin"));
 
 	float alpha = number(keys, "alpha");
@@ -89,6 +130,122 @@ static void func_illusionary(entity e, const Keys &keys)
 	brush(e, keys);
 }
 
+// ---- triggers ----
+
+// Its box is known to the server by now.
+static void add_trigger(entity e, float kind)
+{
+	entities[e].trigger.kind = kind;
+	entities[e].trigger.mins = entities[e].v.absmin;
+	entities[e].trigger.maxs = entities[e].v.absmax;
+	triggers.push_back(e);
+}
+
+static Trigger &brush_trigger(entity e, const Keys &keys, float kind)
+{
+	setmodel(e, keep(text(keys, "model"))); // for its size
+	setorigin(e, vector3(keys, "origin"));
+	setmodel(e, "");
+	add_trigger(e, kind);
+	return entities[e].trigger;
+}
+
+static void trigger_push(entity e, const Keys &keys)
+{
+	brush_trigger(e, keys, TRIGGER_PUSH).v = direction(keys) * number(keys, "speed", 1000) * 10;
+}
+
+static void trigger_teleport(entity e, const Keys &keys)
+{
+	if (number(keys, "StartDisabled") == 0) // nothing could enable it
+		brush_trigger(e, keys, TRIGGER_TELEPORT);
+}
+
+static void trigger_hurt(entity e, const Keys &keys)
+{
+	brush_trigger(e, keys, TRIGGER_HURT).f = number(keys, "dmg", 5);
+}
+
+// A client has no use for it: it does nothing to the player.
+static void trigger_multiple(entity e, const Keys &keys)
+{
+	brush_trigger(e, keys, TRIGGER_NONE);
+	entities[e].wait = number(keys, "wait", 0.2f);
+}
+
+void Touch_Triggers()
+{
+	for (entity e : triggers) {
+		Entity &touched = entities[e];
+		const Trigger &t = touched.trigger;
+		if (Touch(t.kind, t.mins, t.maxs, t.v, t.a, t.f) == 0)
+			continue;
+		if (touched.wait != 0 && globals.time >= touched.ready) {
+			touched.ready = touched.wait < 0 ? std::numeric_limits<float>::infinity() : globals.time + touched.wait;
+			fire(touched.target);
+		}
+	}
+}
+
+void fire(const char *target)
+{
+	for (entity e : movers)
+		if (*target != 0 && std::string_view(target) == entities[e].targetname)
+			mover_use(e);
+}
+
+// ---- movers ----
+
+static Mover &mover(entity e, const Keys &keys, float speed, float wait, float lip)
+{
+	entvars_t &v = entities[e].v;
+	Mover &m = entities[e].mover;
+	func_wall(e, keys);
+	v.think = v.blocked = 1; // the server asks only whether there is one
+
+	const vector way = direction(keys);
+	m.home = v.origin;
+	m.outside = v.origin + way * (fabs(way * v.size) - number(keys, "lip", lip));
+	m.speed = number(keys, "speed", speed);
+	m.wait = number(keys, "wait", wait);
+	movers.push_back(e);
+	return m;
+}
+
+static void func_button(entity e, const Keys &keys)
+{
+	mover(e, keys, 40, 1, 4).is_button = true;
+}
+
+static void func_door(entity e, const Keys &keys)
+{
+	mover(e, keys, 100, 3, 8).damage = number(keys, "dmg", 2);
+}
+
+// ---- the route, as KTX's race mode has it ----
+
+static void zone(entity e, const Keys &keys, vector mins, vector maxs)
+{
+	entities[e].v.flags = FL_ITEM; // which widens the box as it does in KTX
+	setsize(e, mins, maxs);
+	setorigin(e, vector3(keys, "origin"));
+	add_trigger(e, TRIGGER_NONE); // until link_route
+}
+
+static void race_route_start(entity e, const Keys &keys)
+{
+	zone(e, keys, PLAYER_MINS, PLAYER_MAXS);
+	entities[e].v.angles = vec(number(keys, "race_route_start_pitch"), number(keys, "race_route_start_yaw"), 0);
+	routes.push_back(e);
+}
+
+static void race_route_marker(entity e, const Keys &keys)
+{
+	const vector half = vector3(keys, "size") * 0.5f;
+	zone(e, keys, -half, half);
+	markers.push_back(e);
+}
+
 static constexpr struct {
 	const char *name;
 	void (*spawn)(entity, const Keys &);
@@ -98,6 +255,15 @@ static constexpr struct {
 	{"info_player_deathmatch", info_player_start},
 	{"func_wall", func_wall},
 	{"func_illusionary", func_illusionary},
+	{"func_button", func_button},
+	{"func_door", func_door},
+	{"info_teleport_destination", info_teleport_destination},
+	{"trigger_push", trigger_push},
+	{"trigger_teleport", trigger_teleport},
+	{"trigger_hurt", trigger_hurt},
+	{"trigger_multiple", trigger_multiple},
+	{"race_route_start", race_route_start},
+	{"race_route_marker", race_route_marker},
 };
 
 static bool read_token(std::string &token)
@@ -126,6 +292,9 @@ static bool spawn_entity(const std::string &classname, const Keys &keys)
 		if (classname == c.name) {
 			const entity e = c.spawn == worldspawn ? world : spawn();
 			entities[e].classname = c.name; // the server looks for info_player_start to place spectators
+			entities[e].targetname = keep(text(keys, "targetname"));
+			entities[e].target = keep(text(keys, "target"));
+			all.push_back(e);
 			c.spawn(e, keys);
 			return true;
 		}
@@ -133,12 +302,97 @@ static bool spawn_entity(const std::string &classname, const Keys &keys)
 	return classname.starts_with("light") || classname == "info_null"; // for the compiler only
 }
 
+// ---- what needs all the entities ----
+
+static void link_teleporters()
+{
+	std::string missing;
+	for (entity e : triggers) {
+		Trigger &t = entities[e].trigger;
+		if (t.kind != TRIGGER_TELEPORT)
+			continue;
+		const entity to = find(destinations, entities[e].target);
+		if (to == world) {
+			t.kind = TRIGGER_NONE;
+			missing += std::format(" {}", entities[e].target);
+		} else {
+			t.v = entities[to].v.origin;
+			t.a = entities[to].v.angles;
+		}
+	}
+	if (!missing.empty())
+		print("surfsup: teleporters do nothing, their destinations do not exist:" + missing);
+}
+
+// The first route's start, and the markers that its target leads through. The last is the finish.
+static void link_route()
+{
+	if (routes.empty())
+		return;
+	Trigger *last = nullptr;
+	float count = 0;
+	for (entity e = find(markers, entities[routes[0]].target); e != world; e = find(markers, entities[e].target)) {
+		if (entities[e].trigger.kind != TRIGGER_NONE)
+			break; // it leads back
+		last = &entities[e].trigger;
+		last->kind = TRIGGER_CHECKPOINT;
+		last->f = ++count;
+	}
+	if (last) {
+		last->kind = TRIGGER_FINISH;
+		entities[routes[0]].trigger.kind = TRIGGER_START;
+	}
+}
+
+// The name that a chain of targets ends in, which no entity has.
+static std::string_view last_target(entity e)
+{
+	for (size_t links = 0; links < all.size(); links++) {
+		const entity next = find(all, entities[e].target);
+		if (next == world)
+			return entities[e].target;
+		e = next;
+	}
+	return ""; // a circle
+}
+
+// surf_utopia had a clock of its own, worked by triggers around its spawn room
+// and at the bottom. The clock was lost on the way from Counter-Strike, but the
+// triggers still fire at it.
+static void link_counter()
+{
+	for (entity e : triggers) {
+		if (entities[e].wait == 0)
+			continue; // not a trigger_multiple
+		Trigger &t = entities[e].trigger;
+		if (last_target(e) == "counter_start") {
+			t.kind = TRIGGER_START;
+		} else if (last_target(e) == "counter_off") {
+			t.kind = TRIGGER_FINISH;
+			t.f = 1;
+		}
+	}
+}
+
+static void print_zones()
+{
+	for (entity e : triggers) {
+		const Trigger &t = entities[e].trigger;
+		if (t.kind < TRIGGER_START)
+			continue;
+		const char *name = t.kind == TRIGGER_START ? "start" : t.kind == TRIGGER_FINISH ? "finish" : "checkpoint";
+		print(std::format("surfsup: {} {}: {} {} {} to {} {} {}", name, t.f, t.mins.x, t.mins.y, t.mins.z, t.maxs.x,
+			t.maxs.y, t.maxs.z));
+	}
+}
+
 void load_entities()
 {
 	Keys keys;
 	std::map<std::string, int> unknown;
 
-	starts.clear();
+	for (auto *list : {&starts, &routes, &markers, &destinations, &triggers, &movers, &all})
+		list->clear();
 	while (read_entity(keys)) {
 		const std::string classname = text(keys, "classname");
 		if (!spawn_entity(classname, keys))
@@ -146,9 +400,16 @@ void load_entities()
 	}
 	for (const auto &[classname, count] : unknown)
 		print(std::format("surfsup: ignored {} {}", count, classname));
+
+	link_teleporters();
+	link_route();
+	link_counter();
+	print_zones();
 }
 
-entity spawn_point(entity player)
+const entvars_t &spawn_point(entity player)
 {
-	return starts.empty() ? world : starts[static_cast<size_t>(player - 1) % starts.size()];
+	if (!routes.empty())
+		return entities[routes[0]].v;
+	return entities[starts.empty() ? world : starts[static_cast<size_t>(player - 1) % starts.size()]].v;
 }

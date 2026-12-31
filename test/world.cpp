@@ -12,6 +12,7 @@ extern "C" {
 float trace_allsolid, trace_startsolid, trace_fraction, trace_plane_dist;
 vector trace_endpos, trace_plane_normal;
 vector v_forward, v_right, v_up;
+entity trace_ent;
 entity self = 1;
 
 void tracebox(vector start, vector mins, vector maxs, vector end, float, entity ignore)

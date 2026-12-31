@@ -2,9 +2,9 @@
 
 #include <algorithm>
 #include <cstdlib>
-#include <cstring>
 #include <format>
 #include <string>
+#include <string_view>
 
 #include "game.hpp"
 
@@ -17,8 +17,6 @@
 intptr_t (*syscall)(intptr_t call, ...);
 Entity entities[MAX_EDICTS];
 globalvars_t globals;
-
-static entity to_entity(entity_ref ref) { return ref / static_cast<int>(sizeof(Entity)); }
 
 // By echo, as the server's own print for mods is silent in a client.
 void print(const std::string &line)
@@ -71,30 +69,60 @@ static void clear_edict(entity e)
 	entities[e].v.model = ref(entities[e].model);
 }
 
-static void place_player(entity player, vector origin, vector angles)
+// Puts a player where the shared code works on it.
+static void load_player(entity player)
+{
+	const entvars_t &spot = spawn_point(player);
+	spawn_origin = spot.origin + vec(0, 0, 1);
+	spawn_angles = spot.angles;
+
+	self = player;
+	ps = entities[player].state;
+	ps.origin = entities[player].v.origin;
+	ps.velocity = entities[player].v.velocity;
+}
+
+static void store_player(entity player)
 {
 	entvars_t &v = entities[player].v;
-	entities[player].state = {};
-	v.velocity = {};
-	v.angles = angles;
-	v.fixangle = 1;
-	setorigin(player, origin);
+	entities[player].state = ps;
+	v.velocity = ps.velocity;
+	v.health = ps.health;
+	v.teleport_time = ps.waterjumptime;
+	if (pm_onground != 0) {
+		v.flags = static_cast<float>(static_cast<int>(v.flags) | FL_ONGROUND);
+		v.groundentity = to_ref(pm_groundentity); // a mover takes along who stands on it
+	} else {
+		v.flags = static_cast<float>(static_cast<int>(v.flags) & ~FL_ONGROUND);
+	}
+	setorigin(player, ps.origin);
+}
+
+static void face(entity player, vector angles)
+{
+	entities[player].v.angles = angles;
+	entities[player].v.fixangle = 1;
+}
+
+static void respawn(entity player)
+{
+	load_player(player);
+	Respawn();
+	store_player(player);
+	face(player, spawn_angles);
 }
 
 static void spawn_player(entity player)
 {
 	entvars_t &v = entities[player].v;
 	entities[player].classname = "player";
-	v.health = 100;
 	v.flags = FL_CLIENT;
 	v.movetype = MOVETYPE_WALK;
 	v.solid = SOLID_SLIDEBOX;
 	v.view_ofs = vec(0, 0, 22);
 	setmodel(player, "progs/player.mdl");
 	setsize(player, PLAYER_MINS, PLAYER_MAXS);
-
-	const entvars_t &spot = entities[spawn_point(player)].v;
-	place_player(player, spot.origin + vec(0, 0, 1), spot.angles);
+	respawn(player);
 }
 
 static void remove_player(entity player)
@@ -104,67 +132,90 @@ static void remove_player(entity player)
 	setorigin(player, entities[player].v.origin); // for solid to take effect
 }
 
-static void run_command(entity player)
-{
-	entvars_t &v = entities[player].v;
-
-	self = player;
-	ps = entities[player].state;
-	ps.origin = v.origin;
-	ps.velocity = v.velocity;
-
-	PM_Move();
-
-	entities[player].state = ps;
-	v.velocity = ps.velocity;
-	v.teleport_time = ps.waterjumptime;
-	v.waterlevel = pm_waterlevel;
-	v.watertype = pm_watertype;
-	if (pm_onground != 0) {
-		v.flags = static_cast<float>(static_cast<int>(v.flags) | FL_ONGROUND);
-		v.groundentity = globals.trace_ent; // the last trace of a move looks for the ground
-	} else {
-		v.flags = static_cast<float>(static_cast<int>(v.flags) & ~FL_ONGROUND);
-	}
-	setorigin(player, ps.origin);
-}
-
-static bool cheats()
+static bool info_is(entity e, const char *key, std::string_view wanted)
 {
 	char value[8];
-	infokey(world, "*cheats", value, sizeof value);
-	return std::strcmp(value, "ON") == 0;
+	infokey(e, key, value, sizeof value);
+	return value == wanted;
+}
+
+static void announce_finish(entity player)
+{
+	char name[64];
+	infokey(player, "name", name, sizeof name);
+	const int ms = static_cast<int>(event_time);
+	bprint(std::format("{} finished in {}:{:02}.{:03}\n", name, ms / 60000, ms / 1000 % 60, ms % 1000).c_str());
+}
+
+static void run_command(entity player)
+{
+	load_player(player);
+	Game_Command();
+	store_player(player);
+	entities[player].v.waterlevel = pm_waterlevel;
+	entities[player].v.watertype = pm_watertype;
+
+	// a client that runs the mod's csprogs has turned already
+	if (bit(events, EVENT_FACE) && !info_is(player, "*csqcactive", "1"))
+		face(player, event_angles);
+	if (bit(events, EVENT_FINISH))
+		announce_finish(player);
+}
+
+static float argument(int i)
+{
+	char value[32];
+	argv(i, value, sizeof value);
+	return std::strtof(value, nullptr);
+}
+
+// setpos x y z [pitch yaw]
+static void setpos(entity player)
+{
+	vector angles = entities[player].v.v_angle;
+	if (argc() > 5)
+		angles = vec(argument(4), argument(5), 0);
+	load_player(player);
+	ps.origin = vec(argument(1), argument(2), argument(3));
+	ps.velocity = vec(0, 0, 0);
+	pm_onground = 0;
+	store_player(player);
+	face(player, angles);
+}
+
+// getpos [entity]
+static void getpos(entity player)
+{
+	const entity e = argc() > 1 ? std::clamp(static_cast<entity>(argument(1)), 0, MAX_EDICTS - 1) : player;
+	const entvars_t &v = entities[e].v;
+	std::string line = std::format("origin {} {} {} velocity {} {} {}", v.origin.x, v.origin.y, v.origin.z,
+		v.velocity.x, v.velocity.y, v.velocity.z);
+	if (e > world && e <= MAX_CLIENTS) {
+		const pstate_t &s = entities[e].state;
+		line += std::format(" yaw {} onground {} on {} health {} run {} time {} next {}", v.v_angle.y,
+			bit(v.flags, FL_ONGROUND), to_entity(v.groundentity), s.health, s.run_state, s.run_time, s.run_next);
+	}
+	sprint(player, (line + "\n").c_str());
 }
 
 // Returns whether the command is one of the mod's.
 static bool client_command(entity player)
 {
-	const entvars_t &v = entities[player].v;
 	char name[16];
 	argv(0, name, sizeof name);
+	const std::string_view command = name;
 
-	if (std::strcmp(name, "kill") == 0) {
-		spawn_player(player);
-		return true;
-	}
-	// for testing: setpos x y z [pitch yaw], and getpos
-	if (std::strcmp(name, "setpos") == 0 && cheats() && argc() >= 4) {
-		float f[] = {0, 0, 0, v.v_angle.x, v.v_angle.y};
-		for (int i = 0; i < std::min(argc() - 1, 5); i++) {
-			char value[32];
-			argv(i + 1, value, sizeof value);
-			f[i] = std::strtof(value, nullptr);
-		}
-		place_player(player, vec(f[0], f[1], f[2]), vec(f[3], f[4], 0));
-		return true;
-	}
-	if (std::strcmp(name, "getpos") == 0 && cheats()) {
-		sprint(player, std::format("origin {} {} {} velocity {} {} {} yaw {} onground {} on {}\n", v.origin.x, v.origin.y,
-			v.origin.z, v.velocity.x, v.velocity.y, v.velocity.z, v.v_angle.y, bit(v.flags, FL_ONGROUND),
-			to_entity(v.groundentity)).c_str());
-		return true;
-	}
-	return false;
+	if (command == "kill")
+		respawn(player);
+	else if (!info_is(world, "*cheats", "ON")) // the rest is for testing
+		return false;
+	else if (command == "setpos" && argc() > 3)
+		setpos(player);
+	else if (command == "getpos")
+		getpos(player);
+	else
+		return false;
+	return true;
 }
 
 EXPORT void dllEntry(intptr_t (*server)(intptr_t call, ...))
@@ -201,6 +252,14 @@ EXPORT intptr_t vmMain(int command, int arg0, int, int, int, int, int, int, int,
 			run_command(subject);
 		else
 			runstandardplayerphysics(subject);
+		return 0;
+
+	// the movers' only
+	case GAME_EDICT_THINK:
+		mover_think(subject);
+		return 0;
+	case GAME_EDICT_BLOCKED:
+		mover_blocked(subject, to_entity(globals.other));
 		return 0;
 
 	case GAME_CLIENT_COMMAND:

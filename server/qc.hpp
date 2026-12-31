@@ -53,6 +53,7 @@ inline constexpr float MOVE_NOMONSTERS = 1;
 void tracebox(vector start, vector mins, vector maxs, vector end, float nomonsters, entity ignore);
 extern float trace_allsolid, trace_startsolid, trace_fraction, trace_plane_dist;
 extern vector trace_endpos, trace_plane_normal;
+extern entity trace_ent;
 
 inline constexpr float CONTENT_EMPTY = -1;
 inline constexpr float CONTENT_SOLID = -2;

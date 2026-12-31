@@ -5,8 +5,8 @@
 // compiled as C++ through server/qc.hpp. Both must compute the same bits;
 // test/dialect.c tries each construct used here in both.
 //
-// - Types are float, vector and structs of them. No int, double, pointer,
-//   array, switch (C++ has none on floats) or recursion.
+// - Types are float, vector, structs of them, and entity. No int, double,
+//   pointer, array, switch (C++ has none on floats) or recursion.
 // - Float literals carry f and have no exponent: fteqcc cannot read 1e-3f.
 // - Vectors are written vec(x, y, z), flags tested with bit(x, FLAG).
 // - Conditions are comparisons. fteqcc branches on the bits of x in if (!x),
@@ -36,13 +36,34 @@
 typedef struct {
 	vector origin, velocity;
 	float jump_held, waterjumptime, health;
-	float run_state, run_time, run_next;
+	float run_state; // RUN_*
+	float run_time;  // in ms, always whole
+	float run_next;  // the number of the zone to reach next
 } pstate_t;
 
 const vector PLAYER_MINS = vec(-16, -16, -24);
 const vector PLAYER_MAXS = vec(16, 16, 32);
 
 const float BUTTON_JUMP = 2;
+
+// What a trigger does, by its v, a and f. A trigger is nothing but these, its
+// kind and its box.
+const float TRIGGER_NONE = 0;
+const float TRIGGER_PUSH = 1;       // sets the velocity to v
+const float TRIGGER_TELEPORT = 2;   // puts the player at v, facing a, at rest
+const float TRIGGER_HURT = 3;       // takes f health a second
+const float TRIGGER_START = 4;      // the clock starts on leaving it
+const float TRIGGER_CHECKPOINT = 5; // the run's zones are numbered f = 1, 2...
+const float TRIGGER_FINISH = 6;     // ...and this is the last
+
+const float RUN_IDLE = 0;
+const float RUN_ARMED = 1; // in the start zone
+const float RUN_RUNNING = 2;
+const float RUN_FINISHED = 3;
+
+const float EVENT_FACE = 1;
+const float EVENT_SPLIT = 2;
+const float EVENT_FINISH = 4;
 
 // the engine's defaults for sv_gravity and so on
 const float GRAVITY = 800;

@@ -21,6 +21,7 @@ pstate_t ps;
 
 // what the last step found
 float pm_onground, pm_waterlevel, pm_watertype;
+entity pm_groundentity; // valid while pm_onground is set
 
 static float pm_frametime;
 static vector pm_forward, pm_right;
@@ -278,6 +279,7 @@ static void PM_CategorizePosition(void)
 		endpos = trace_endpos;
 		if ((trace_fraction != 1) && (trace_plane_normal.z > 0.7f)) {
 			groundnormal = trace_plane_normal;
+			pm_groundentity = trace_ent;
 			pm_onground = 1;
 			ps.waterjumptime = 0;
 		}
@@ -438,18 +440,4 @@ void PM_Step(float seconds)
 	// so that falling damage and the landing sound come once
 	if ((pm_onground != 0) && (ps.velocity.z < -300) && (ps.velocity * groundnormal <= -0.1f))
 		ps.velocity = PM_ClipVelocity(ps.velocity, groundnormal, 1);
-}
-
-// One command. The engine halves a long one until no part is over 50 ms.
-void PM_Move(void)
-{
-	float ms = rint(input_timelength * 1000.0f);
-	float steps = 1;
-
-	while (ms > 50) {
-		ms = floor(ms / 2.0f);
-		steps *= 2;
-	}
-	for (float i = 0; i < steps; i += 1)
-		PM_Step(ms / 1000.0f);
 }

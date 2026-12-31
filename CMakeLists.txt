@@ -23,7 +23,7 @@ include(cmake/fteqcc.cmake)
 include(cmake/csprogs.cmake)
 
 # The server module. ezQuake looks for qwprogs.dll, .so or .dylib in the gamedir.
-add_library(qwprogs SHARED server/main.cpp server/shared.cpp server/world.cpp)
+add_library(qwprogs SHARED server/main.cpp server/mover.cpp server/shared.cpp server/world.cpp)
 target_include_directories(qwprogs PRIVATE "${CMAKE_SOURCE_DIR}")
 target_link_libraries(qwprogs PRIVATE strict)
 set_target_properties(qwprogs PROPERTIES

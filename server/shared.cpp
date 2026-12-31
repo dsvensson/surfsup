@@ -3,8 +3,9 @@
 #include "game.hpp"
 
 #include "shared/pmove.c"
+#include "shared/game.c"
 
-entity self;
+entity self, trace_ent;
 float trace_allsolid, trace_startsolid, trace_fraction, trace_plane_dist;
 vector trace_endpos, trace_plane_normal;
 vector v_forward, v_right, v_up;
@@ -21,6 +22,7 @@ void tracebox(vector start, vector mins, vector maxs, vector end, float nomonste
 	trace_endpos = globals.trace_endpos;
 	trace_plane_normal = globals.trace_plane_normal;
 	trace_plane_dist = globals.trace_plane_dist;
+	trace_ent = to_entity(globals.trace_ent);
 }
 
 float pointcontents(vector point)

@@ -1,5 +1,23 @@
+// The client's part of the whole command, on triggers that the test puts here.
+float num_triggers;
+float trigger_kind[8], trigger_f[8];
+vector trigger_mins[8], trigger_maxs[8], trigger_v[8], trigger_a[8];
+
+void Touch_Triggers(void)
+{
+	for (float i = 0; i < num_triggers; i += 1) {
+		float kind = trigger_kind[i];
+		vector mins = trigger_mins[i];
+		vector maxs = trigger_maxs[i];
+		vector v = trigger_v[i];
+		vector a = trigger_a[i];
+		float f = trigger_f[i];
+		Touch(kind, mins, maxs, v, a, f);
+	}
+}
+
 // fteqcc makes no .dat without an entry point it knows.
 void CSQC_Input_Frame(void)
 {
-	PM_Move();
+	Game_Command();
 }

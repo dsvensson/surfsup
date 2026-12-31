@@ -22,7 +22,7 @@ struct Entity {
 	// a player's own; between commands v.origin and v.velocity are the truth
 	pstate_t state;
 	int sequence; // of the last command
-	int breaks;   // counts what a client cannot reproduce from its commands
+	int breaks;   // counts how often the server put the player elsewhere, as by kill
 
 	// an entity's from the map
 	const char *targetname, *target;

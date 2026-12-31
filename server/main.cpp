@@ -48,6 +48,10 @@ static const gameData_t *init()
 
 	cvar_set("sv_pr2references", 1); // see string_ref
 
+	// There are no matches here. Unless a server says so, clients take it for one
+	// in progress, and refuse to change cl_delay_packet and more.
+	localcmd("serverinfo status Standby\n");
+
 	// the server has read it for this map already
 	if (cvar("sv_bigcoords") == 0)
 		print("surfsup: sv_bigcoords is 0, players will be shown in the wrong places. Set it to 1 and restart the map");
@@ -148,13 +152,7 @@ static void announce_finish(entity player)
 
 static void run_command(entity player, int sequence)
 {
-	Entity &p = entities[player];
-	// After too many lost packets the server repeats the last command it has, or
-	// skips some; and between two commands a mover may push the player.
-	if (sequence != p.sequence + 1 || p.v.origin != p.state.origin || p.v.velocity != p.state.velocity)
-		p.breaks++;
-	p.sequence = sequence;
-
+	entities[player].sequence = sequence;
 	load_player(player);
 	Game_Command();
 	store_player(player);

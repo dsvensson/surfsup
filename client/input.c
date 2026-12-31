@@ -6,10 +6,13 @@ static float Input_Angle(float degrees)
 	return (degrees >= 180) ? degrees - 360 : degrees;
 }
 
-static float Input_PitchLimit(string key, float unset)
+static float pitch_min, pitch_max;
+
+// Before each command is built, to read the serverinfo once for each only.
+void Input_Limits(void)
 {
-	string value = serverkey(key);
-	return (value != "") ? stof(value) : unset;
+	pitch_min = serverkeyfloat("minpitch", -70);
+	pitch_max = serverkeyfloat("maxpitch", 80);
 }
 
 // Puts a command in the input_* globals. Returns whether it was to be had: the
@@ -25,6 +28,6 @@ float Input_Get(float frame)
 	input_angles.z = Input_Angle(input_angles.z);
 
 	// the limits of the view, but rounding for sending can get past them
-	input_angles.x = bound(Input_PitchLimit("minpitch", -70), input_angles.x, Input_PitchLimit("maxpitch", 80));
+	input_angles.x = bound(pitch_min, input_angles.x, pitch_max);
 	return TRUE;
 }

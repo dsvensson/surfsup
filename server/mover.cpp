@@ -66,7 +66,6 @@ void mover_blocked(entity e, entity player)
 	if (m.is_button)
 		return;
 	entities[player].state.health -= m.damage;
-	entities[player].breaks++;
 	if (m.state == LEAVING && m.wait >= 0)
 		travel(e, m.home, RETURNING);
 	else if (m.state == RETURNING)

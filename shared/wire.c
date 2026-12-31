@@ -13,7 +13,7 @@ record_t wire_record; // of kind RECORD_PLAYER, only its kind counts
 
 float wire_player;    // WIRE_*, what is sent of the player besides the state
 float wire_frame;     // the last command applied, by the number the client gave it
-float wire_breaks;    // counts what changed the player other than commands in sequence, modulo 256
+float wire_breaks;    // counts how often the server put the player elsewhere, modulo 256
 pstate_t wire_state;
 float wire_records;   // how many records make up the world
 

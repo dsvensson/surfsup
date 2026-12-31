@@ -1,5 +1,11 @@
 // What the engine calls.
 
+// not in fteextensions.qc
+void(entity e, float flags) V_CalcRefdef = #640;
+const float MASK_STDVIEWMODEL = 2;
+
+static entity player; // where the engine puts the view
+
 float Wire(float f)
 {
 	return readfloat();
@@ -10,11 +16,17 @@ float Wire_Byte(float f)
 	return readbyte();
 }
 
+void CSQC_Init(float apilevel, string enginename, float engineversion)
+{
+	player = spawn();
+	Predict_Init();
+}
+
 void CSQC_Ent_Update(float isnew)
 {
 	Wire_Message();
 	if (wire_record.kind == RECORD_PLAYER)
-		Check_Player();
+		Predict_State();
 	else
 		World_Record(isnew);
 }
@@ -23,5 +35,20 @@ void CSQC_Ent_Update(float isnew)
 // it records as it does those it sends.
 void CSQC_Input_Frame(void)
 {
-	Check_Report();
+	Input_Limits();
+}
+
+// All is the engine's own but where the player is.
+void CSQC_UpdateView(float width, float height, float notmenu)
+{
+	clearscene();
+	if (Predict_View(player)) {
+		V_CalcRefdef(player, 0);
+		Predict_Face();
+	}
+	setproperty(VF_DRAWENGINESBAR, 1);
+	setproperty(VF_DRAWCROSSHAIR, 1);
+	addentities(MASK_ENGINE | MASK_STDVIEWMODEL);
+	renderscene();
+	Debug_Frame();
 }

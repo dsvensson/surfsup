@@ -40,7 +40,7 @@ endif()
 # The client's half
 add_csprogs(csprogs client/csprogs.src SOURCES client/fteextensions.qc
 	shared/defs.h shared/pmove.c shared/game.c shared/wire.c
-	client/world.c client/input.c client/check.c client/main.c)
+	client/world.c client/input.c client/debug.c client/predict.c client/main.c)
 
 # cmake --install <build> --prefix <gamedir>
 install(TARGETS qwprogs RUNTIME DESTINATION . LIBRARY DESTINATION .)

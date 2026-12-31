@@ -10,5 +10,6 @@ fteextensions.qc
 ../shared/wire.c
 world.c
 input.c
-check.c
+debug.c
+predict.c
 main.c

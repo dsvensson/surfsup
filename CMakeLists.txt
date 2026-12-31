@@ -40,11 +40,27 @@ endif()
 # The client's half
 add_csprogs(csprogs client/csprogs.src SOURCES client/fteextensions.qc
 	shared/defs.h shared/pmove.c shared/game.c shared/wire.c
-	client/world.c client/input.c client/debug.c client/predict.c client/hud.c client/main.c)
+	client/world.c client/input.c client/debug.c client/predict.c client/hud.c client/slide.c client/main.c)
+
+# The sound of the slide, made here by a program of its own
+add_executable(slide sound/slide.cpp)
+target_link_libraries(slide PRIVATE strict)
+if(MINGW)
+	target_link_options(slide PRIVATE -static)
+endif()
+set(sounds "${CMAKE_CURRENT_BINARY_DIR}/sound/surf")
+file(MAKE_DIRECTORY "${sounds}")
+foreach(note IN ITEMS 00 01 02 03 04 05 06 07 08 09 10)
+	list(APPEND grains "${sounds}/slide${note}a.wav" "${sounds}/slide${note}b.wav" "${sounds}/slide${note}c.wav")
+endforeach()
+add_custom_command(OUTPUT ${grains} COMMAND slide "${sounds}" DEPENDS slide
+	COMMENT "Making the sound of the slide" VERBATIM)
+add_custom_target(sounds ALL DEPENDS ${grains})
 
 # cmake --install <build> --prefix <gamedir>
 install(TARGETS qwprogs RUNTIME DESTINATION . LIBRARY DESTINATION .)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/csprogs.dat" server.cfg DESTINATION .)
+install(FILES ${grains} DESTINATION sound/surf)
 
 option(SURFSUP_TESTS "Build the tests" ON)
 if(SURFSUP_TESTS)

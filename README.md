@@ -5,8 +5,8 @@ A small QuakeWorld mod for ezQuake in which the mod moves the player, not the en
 proposes as an engine change; here the engine is unmodified. The server module receives every command through
 `GAME_CLIENT_RUNCOMMAND`, and a csprogs runs the same source for the same commands, so that what the client shows is,
 bit for bit, what the server will answer a round trip later. Around the move there is just enough of a game for
-`surf_mondrian`, `surf_radiosity` and `surf_utopia`: pushes, teleporters, hurt floors, a run timer, and a HUD with
-speed and time.
+`surf_mondrian`, `surf_radiosity` and `surf_utopia`: pushes, teleporters, hurt floors, a run timer, a HUD with
+speed and time, and ramps that sing.
 
 ## Build and run
 
@@ -25,7 +25,8 @@ then no tests. `-DQUAKE_MAPS_DIR=...` is where the tests find `surf_*.bsp`.
     ctest --test-dir build -C Release
     cmake --install build --config Release --prefix C:/quake/surfsup
 
-The last line puts `qwprogs.dll`, `csprogs.dat` and `server.cfg` in the gamedir. The maps are not included. Then
+The last line puts `qwprogs.dll`, `csprogs.dat`, `server.cfg` and `sound/surf/` in the gamedir. The maps are not
+included. Then
 
     ezquake -basedir C:/quake +gamedir surfsup +map surf_utopia
 
@@ -38,6 +39,14 @@ written.
 
 Built and tested on Windows only, with MSVC 19.52 and MinGW GCC 13.2. The build files have cases for other systems,
 which nobody has tried.
+
+The HUD takes the place of the engine's and has no words. At the top is the horizontal speed, over a bar that is full
+at 3,500 units a second and marks the highest of the last seconds. Below is the clock: amber in the start zone, white
+in a run, green after it. What stands under it in digits of the same size belongs to the run, a split in amber or, at
+the end, the difference to the best run in green or red; the smaller time in grey is that best.
+
+Sliding on a ramp has a sound, higher and louder the faster, in steps of a pentatonic scale over two octaves.
+`cl_surf_sound` scales its volume, 1 by default, and 0 turns it off.
 
 `kill` restarts a run. With `sv_cheats 1` there are also `cmd setpos x y z [pitch yaw]` and `cmd getpos`.
 
@@ -63,9 +72,11 @@ In the order to read it:
 | `client/input.c` | commands as the server reads them |
 | `client/predict.c` | the prediction |
 | `client/hud.c` | speed and clock |
+| `client/slide.c` | when and how the slide sounds |
 | `client/debug.c` | what `cl_surf_debug` prints |
 | `client/main.c` | the csprogs' entry points |
 | `client/fteextensions.qc` | FTE's declarations of builtins and globals |
+| `sound/slide.cpp` | the program that makes the slide's samples during the build |
 | `cmake/` | building fteqcc, and a `.dat` with it |
 | `test/` | see below |
 
@@ -92,8 +103,9 @@ difference from the stock engine that is real, and the test prints how much each
 `csprogs.dat` holds none of what ezQuake's VM is known to run differently from FTE's.
 
 **The prediction.** `set cl_surf_debug 1` in the client compares every state from the server with what was predicted
-for that command, bit for bit, and prints a line a second: how many were confirmed, how many were wrong and by how
-far, and how many steps of the move a frame took. A field that differs is printed with both values.
+for that command, bit for bit, and prints a line a second: how many were confirmed, how many were wrong and by how far,
+and how many steps of the move a frame took. A second line counts the frames on the ground, on a ramp and in the air,
+and the grains of sound that the slide started. A field that differs is printed with both values.
 
 Measured with scripted sessions of 45 to 65 seconds, two for each map: ramps, pushes to 3,800 units a second,
 teleports, deaths, runs, and one of the two with keys pressed at random; `cl_maxfps 250`, `cl_independentPhysics 1`
@@ -156,8 +168,10 @@ random keys with a `setpos` every few seconds:
 - Spectators and demos see the engine's own view, without the HUD, and with `cl_pext_csqc 0` a player has the engine's
   prediction. The server's half works the same then, but the engine does not know the surf move and predicts ramps
   wrong.
-- The engine's own speed readouts (`show_speed` and HUD elements) show its own prediction, not the mod's. The HUD here
-  cannot tell that the scoreboard is up, and stays.
+- With the engine's status bar its scoreboard is gone too, on Tab as after a death, and so are the elements of its
+  newer HUD: `VF_DRAWENGINESBAR` is one switch for all of them. `show_speed` and `show_fps` still work, but the speed
+  is that of the engine's own prediction, not the mod's.
+- Only the player's own slide is heard, not that of others.
 - Splits are shown and the view is turned by a teleporter when the client predicts it. What the server alone saw is in
   the next state, but does neither: a `setpos` right into a checkpoint or teleporter does this, and lost commands
   could. Nor is a turn taken back that the client predicted and the server then did not make. The best time is kept
@@ -184,8 +198,14 @@ without.
 
 ## Findings for the engine
 
-Noticed in ezquake-source at `ca1fbbd9f` (and, for the last, FTEQW at `f937b9d88`) while making this; none is patched
-here.
+What a csprogs cannot do in ezQuake shaped two parts of this one. `sound` ignores the pitch, and nothing changes the
+volume or pitch of a sound that plays, so the slide is a stream of short overlapping grains, each started with what is
+right at that moment. `R_BeginPolygon` and `loadfont` do nothing, and `drawcharacter` stretches a character of 8 by 8
+pixels, so the digits of the HUD are `drawfill` rectangles, which keep their fractions and can thus lie on whole pixels
+at any size of the console.
+
+The following were noticed in ezquake-source at `ca1fbbd9f` (and, for the last, FTEQW at `f937b9d88`) while making
+this; none is patched here.
 
 - CSQC `tracebox` has no bounds check for brush entities: `CSQC_Trace_Ents` in `src/csqc_builtins.c` traces against
   the hull of each `SOLID_BSP` entity wherever that is, while the server skips those whose box the move does not

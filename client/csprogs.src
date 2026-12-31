@@ -13,4 +13,5 @@ input.c
 debug.c
 predict.c
 hud.c
+slide.c
 main.c

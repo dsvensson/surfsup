@@ -7,6 +7,10 @@ float debug_confirmed;
 float debug_unknown; // before the world has arrived
 float debug_steps;   // of the move, in this frame
 
+// frames, by where the player was in them, and grains of the slide's sound
+float debug_ground, debug_ramp, debug_air, debug_grains;
+float debug_note, debug_volume; // of the last grain
+
 static float debug_time;
 static float debug_resyncs, debug_error; // the predictions that were wrong, and by how much at most
 static float debug_moved;                // by the server: a kill or setpos
@@ -80,7 +84,10 @@ void Debug_Frame(void)
 			debug_error, debug_moved, debug_unknown));
 		print(sprintf("%g ahead; %g frames of %.2f steps, at most %g\n", clientcommandframe - wire_frame, debug_frames,
 			debug_all_steps / debug_frames, debug_most_steps));
+		print(sprintf("surf: %g frames on the ground, %g on a ramp, %g in the air; %g grains, the last of note %g at %.2f\n",
+			debug_ground, debug_ramp, debug_air, debug_grains, debug_note, debug_volume));
 	}
 	debug_confirmed = debug_resyncs = debug_error = debug_moved = debug_unknown = 0;
 	debug_frames = debug_all_steps = debug_most_steps = 0;
+	debug_ground = debug_ramp = debug_air = debug_grains = 0;
 }

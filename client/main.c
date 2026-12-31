@@ -20,6 +20,7 @@ void CSQC_Init(float apilevel, string enginename, float engineversion)
 {
 	player = spawn();
 	Predict_Init();
+	Slide_Init();
 }
 
 void CSQC_Ent_Update(float isnew)
@@ -46,8 +47,9 @@ void CSQC_UpdateView(float width, float height, float notmenu)
 	if (predicted) {
 		V_CalcRefdef(player, 0);
 		Predict_Face();
+		Slide_Frame();
 	}
-	setproperty(VF_DRAWENGINESBAR, 1);
+	setproperty(VF_DRAWENGINESBAR, !predicted);
 	setproperty(VF_DRAWCROSSHAIR, 1);
 	addentities(MASK_ENGINE | MASK_STDVIEWMODEL);
 	renderscene();

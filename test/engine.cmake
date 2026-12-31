@@ -10,7 +10,8 @@ if(NOT EXISTS "${EZQUAKE_SOURCE_DIR}/src/qwprot/src")
 endif()
 find_package(Git REQUIRED)
 
-set(patches "${CMAKE_CURRENT_LIST_DIR}/pm_surffix.patch" "${CMAKE_CURRENT_LIST_DIR}/engine_float.patch")
+set(patches "${CMAKE_CURRENT_LIST_DIR}/pm_surffix.patch" "${CMAKE_CURRENT_LIST_DIR}/engine_float.patch"
+	"${CMAKE_CURRENT_LIST_DIR}/engine_cull.patch")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${patches})
 
 set(engine_dir "${CMAKE_CURRENT_BINARY_DIR}/engine")

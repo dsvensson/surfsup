@@ -2,8 +2,10 @@
 // at its default of 1 and the other pm_* features off. Names and order are the
 // engine's, and test/pmove_diff holds every step to the engine's exact bits.
 //
-// Two expressions are rounded to float where the engine has double, which
-// test/engine_float.patch shows. Other players are not solid.
+// Two expressions are rounded to float where the engine has double, and a brush
+// entity is solid only near its bounds, where the engine's position tests know
+// no bounds: test/engine_float.patch and engine_cull.patch make the engine do
+// the same. Other players are not solid.
 //
 // Left out, as nothing here reaches it: spectators, flying, dead and locked
 // players, ladders and the game's own water; the list of touched entities;
@@ -26,12 +28,14 @@ static vector groundnormal; // valid while pm_onground is set
 
 // Half-Life maps clip players with a hull 72 units tall, whatever the box says.
 // The server skips brush entities that the box does not touch, so it must be
-// as tall; its width and mins alone choose and place the hull.
+// as tall; its width and mins alone choose and place the hull. It also skips
+// what the entity to ignore owns, and the world owns everything unowned: that
+// entity must be the player.
 const vector TRACE_MAXS = vec(16, 16, 48);
 
 static void PM_PlayerTrace(vector start, vector end)
 {
-	tracebox(start, PLAYER_MINS, TRACE_MAXS, end, MOVE_NOMONSTERS, world);
+	tracebox(start, PLAYER_MINS, TRACE_MAXS, end, MOVE_NOMONSTERS, self);
 
 	// tracebox leaves these as the hull trace had them, or a rounding away
 	if (trace_allsolid != 0)
@@ -50,7 +54,7 @@ static float PM_TestPlayerPosition(vector pos)
 
 static float PM_PointContents_AllBSPs(vector p)
 {
-	tracebox(p, vec(0, 0, 0), vec(0, 0, 0), p, MOVE_NOMONSTERS, world);
+	tracebox(p, vec(0, 0, 0), vec(0, 0, 0), p, MOVE_NOMONSTERS, self);
 	if (trace_startsolid != 0)
 		return CONTENT_SOLID;
 	return pointcontents(p);
@@ -177,8 +181,7 @@ static void PM_Friction(void)
 	}
 
 	float newspeed = speed - drop;
-	if (newspeed < 0)
-		newspeed = 0;
+	newspeed = (newspeed > 0) ? newspeed : 0.0f;
 	newspeed /= speed;
 	ps.velocity = ps.velocity * newspeed;
 }
@@ -267,8 +270,12 @@ static void PM_CategorizePosition(void)
 	vector point = ps.origin;
 	point.z = ps.origin.z - 1.0f;
 	pm_onground = 0;
+	float startsolid = 0;
+	vector endpos = ps.origin;
 	if (ps.velocity.z <= MAXGROUNDSPEED) {
 		PM_PlayerTrace(ps.origin, point);
+		startsolid = trace_startsolid;
+		endpos = trace_endpos;
 		if ((trace_fraction != 1) && (trace_plane_normal.z > 0.7f)) {
 			groundnormal = trace_plane_normal;
 			pm_onground = 1;
@@ -293,8 +300,8 @@ static void PM_CategorizePosition(void)
 	}
 
 	// snap to ground so that we can't jump higher than we're supposed to
-	if ((pm_onground != 0) && (pm_waterlevel < 2) && (trace_startsolid == 0))
-		ps.origin = trace_endpos;
+	if ((pm_onground != 0) && (pm_waterlevel < 2) && (startsolid == 0))
+		ps.origin = endpos;
 }
 
 static void PM_CheckJump(void)

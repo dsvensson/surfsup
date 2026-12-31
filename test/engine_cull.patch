@@ -1,0 +1,43 @@
+diff --git a/src/pmovetst.c b/src/pmovetst.c
+index 72136c9..1a90f22 100644
+--- a/src/pmovetst.c
++++ b/src/pmovetst.c
+@@ -53,6 +53,18 @@ static qbool PM_CullTraceBox(vec3_t mins, vec3_t maxs, vec3_t offset, vec3_t emi
+ 		);
+ }
+ 
++int pm_cull; // skip what PM_PlayerTrace skips in the position tests too
++
++static qbool PM_CullPosition(physent_t *pe, vec3_t pos, vec3_t boxmins, vec3_t boxmaxs)
++{
++	vec3_t mins, maxs;
++
++	if (!pm_cull || pe == pmove.physents)
++		return false;
++	PM_TraceBounds(pos, pos, mins, maxs);
++	return PM_CullTraceBox(mins, maxs, pe->origin, pe->model->mins, pe->model->maxs, boxmins, boxmaxs);
++}
++
+ /*
+ ==================
+ PM_PointContents
+@@ -92,6 +104,8 @@ int PM_PointContents_AllBSPs (vec3_t p)
+ 		pe = &pmove.physents[i];
+ 		if (!pe->model)
+ 			continue;	// ignore non-bsp
++		if (PM_CullPosition(pe, p, vec3_origin, vec3_origin))
++			continue;
+ 		hull = &pmove.physents[i].model->hulls[0];
+ 		VectorSubtract (p, pe->origin, test);
+ 		result = CM_HullPointContents (hull, hull->firstclipnode, test);
+@@ -123,6 +137,10 @@ qbool PM_TestPlayerPosition (vec3_t pos)
+ 		// get the clipping hull
+ 		if (pe->model) {
+ 			hull = CM_ModelHullForSize(pe->model, player_mins, player_maxs);
++			VectorSubtract(hull->clip_maxs, hull->clip_mins, maxs);
++			VectorAdd(player_mins, maxs, maxs);
++			if (PM_CullPosition(pe, pos, player_mins, maxs))
++				continue;
+ 			VectorSubtract(hull->clip_mins, player_mins, offset);
+ 			VectorAdd(offset, pe->origin, offset);
+ 		}

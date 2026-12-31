@@ -47,6 +47,7 @@ inline float qc_rint(float f)
 
 using entity = int;
 inline constexpr entity world = 0;
+extern entity self;
 
 inline constexpr float MOVE_NOMONSTERS = 1;
 void tracebox(vector start, vector mins, vector maxs, vector end, float nomonsters, entity ignore);

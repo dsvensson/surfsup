@@ -1,4 +1,4 @@
-// Walks a map with ezQuake's own pmove.c and, from the same state and input at
+// Walks a map with ezQuake's own pmove.c, patched, and, from the same state and input at
 // every step, with shared/pmove.c natively and as bytecode. All three must
 // agree on every bit.
 
@@ -43,7 +43,7 @@ static bool same(const State &a, const State &b) { return std::memcmp(&a, &b, si
 
 // ---- the three moves ----
 
-static State engine_step(const State &from, engine_cmd_t cmd, int ms, int in_float)
+static State engine_step(const State &from, engine_cmd_t cmd, int ms, int in_float, int cull)
 {
 	engine_player_t p{
 		.origin = {from.origin.x, from.origin.y, from.origin.z},
@@ -56,6 +56,7 @@ static State engine_step(const State &from, engine_cmd_t cmd, int ms, int in_flo
 	};
 	cmd.msec = static_cast<unsigned char>(ms);
 	pm_float = in_float;
+	pm_cull = cull;
 	Engine_RunCmd(&p, &cmd);
 	return {vec(p.origin[0], p.origin[1], p.origin[2]), vec(p.velocity[0], p.velocity[1], p.velocity[2]),
 		static_cast<float>(p.jump_held), p.waterjumptime, static_cast<float>(p.onground),
@@ -216,7 +217,7 @@ static State random_start(const std::vector<vector> &spawns)
 	const bool anywhere = chance(16);
 	for (int tries = 0; tries < 1000; tries++) {
 		s.origin = {between(mins.x, maxs.x), between(mins.y, maxs.y), between(mins.z, maxs.z)};
-		tracebox(s.origin, PLAYER_MINS, PLAYER_MAXS, s.origin, MOVE_NOMONSTERS, world);
+		tracebox(s.origin, PLAYER_MINS, PLAYER_MAXS, s.origin, MOVE_NOMONSTERS, self);
 		if (in_world(s.origin) && (anywhere || trace_startsolid == 0))
 			break;
 	}
@@ -263,27 +264,34 @@ static bool agree(const char *what, long long step, const engine_cmd_t &cmd, con
 	return false;
 }
 
-// What evaluating the engine's double expressions in float changes in a step.
-struct Rounding {
-	void add(long long step, const State &in_double, const State &in_float)
+// What one patch changes in the engine's steps.
+struct Effect {
+	void add(long long step, const State &without, const State &with)
 	{
-		if (same(in_double, in_float))
+		if (same(without, with))
 			return;
 		steps++;
-		const vector o = in_double.origin - in_float.origin, v = in_double.velocity - in_float.velocity;
+		const vector o = without.origin - with.origin, v = without.velocity - with.velocity;
 		origin = std::max({origin, fabs(o.x), fabs(o.y), fabs(o.z)});
 		velocity = std::max({velocity, fabs(v.x), fabs(v.y), fabs(v.z)});
-		if (in_double.jump_held != in_float.jump_held || in_double.onground != in_float.onground
-			|| in_double.waterlevel != in_float.waterlevel || in_double.watertype != in_float.watertype
-			|| (in_double.waterjumptime != 0) != (in_float.waterjumptime != 0)) {
+		if (without.jump_held != with.jump_held || without.onground != with.onground
+			|| without.waterlevel != with.waterlevel || without.watertype != with.watertype
+			|| (without.waterjumptime != 0) != (with.waterjumptime != 0)) {
 			if (flags++ < 10) {
-				std::printf("step %lld: rounding changes a flag\n", step);
-				print("engine, double", in_double);
-				print("engine, float", in_float);
+				std::printf("step %lld: %s changes a flag\n", step, patch);
+				print("without", without);
+				print("with", with);
 			}
 		}
 	}
 
+	void report() const
+	{
+		std::printf("%s: %lld steps differ, origin by up to %.3g, velocity by up to %.3g, %lld in a flag\n", patch,
+			steps, static_cast<double>(origin), static_cast<double>(velocity), flags);
+	}
+
+	const char *patch;
 	long long steps = 0, flags = 0;
 	float origin = 0, velocity = 0;
 };
@@ -321,7 +329,7 @@ int main(int argc, char **argv)
 	const std::vector<vector> spawns = spawn_points();
 	rng.seed(seed);
 
-	Rounding rounding;
+	Effect in_float{"engine_float"}, cull{"engine_cull"};
 	int walks = 0, failures = 0;
 	for (long long step = 0; step < steps && failures < 5; walks++) {
 		State state = random_start(spawns);
@@ -340,7 +348,9 @@ int main(int argc, char **argv)
 			bool ok = true;
 			for (int i = 0; i < parts && ok; i++, step++) {
 				const State from = state;
-				rounding.add(step, engine_step(from, cmd, ms, 0), state = engine_step(from, cmd, ms, 1));
+				state = engine_step(from, cmd, ms, 1, 1);
+				in_float.add(step, engine_step(from, cmd, ms, 0, 1), state);
+				cull.add(step, engine_step(from, cmd, ms, 1, 0), state);
 				ok = agree("PM_Step", step, cmd, from, state, native(from, [&] { PM_Step(frametime); }),
 					bytecode.run(from, bytecode.step, frametime));
 			}
@@ -356,7 +366,7 @@ int main(int argc, char **argv)
 
 	std::printf("%lld steps in %d walks from %zu spawn points, %d brush models: %s\n", steps, walks, spawns.size(),
 		Engine_NumBrushes(), failures ? "DIFFERENT" : "identical");
-	std::printf("float for double: %lld steps differ, origin by up to %.3g, velocity by up to %.3g, %lld in a flag\n",
-		rounding.steps, static_cast<double>(rounding.origin), static_cast<double>(rounding.velocity), rounding.flags);
+	in_float.report();
+	cull.report();
 	return failures != 0;
 }

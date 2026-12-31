@@ -73,6 +73,9 @@ static qbool Touches(const physent_t *ent, const vec3_t boxmins, const vec3_t bo
 	return true;
 }
 
+// The mod's tracebox looks along the whole move instead. A player who gets
+// farther than this in one step, above some 5000 u/s at 50 ms, flies through a
+// brush entity in the engine and hits it in the mod.
 static void AddLinksToPmove(void)
 {
 	vec3_t pmove_mins, pmove_maxs;
@@ -154,7 +157,8 @@ static trace_t ClipMoveToEntity(physent_t *ent, vec3_t start, vec3_t mins, vec3_
 }
 
 // SV_Trace with MOVE_NOMONSTERS
-engine_trace_t Engine_Trace(const float start[3], const float mins[3], const float maxs[3], const float end[3])
+engine_trace_t Engine_Trace(const float start[3], const float mins[3], const float maxs[3], const float end[3],
+	int ignore)
 {
 	vec3_t s, n, x, e;
 	trace_t clip, trace;
@@ -176,6 +180,8 @@ engine_trace_t Engine_Trace(const float start[3], const float mins[3], const flo
 	for (i = 1; i < numbrushes && !clip.allsolid; i++) {
 		if (!Touches(&brushes[i], boxmins, boxmaxs))
 			continue;
+		if (ignore == 0)
+			continue; // "own missiles"
 		trace = ClipMoveToEntity(&brushes[i], s, n, x, e);
 		clip.startsolid |= trace.startsolid;
 		if (trace.allsolid || trace.fraction < clip.fraction) {

@@ -12,10 +12,11 @@ extern "C" {
 float trace_allsolid, trace_startsolid, trace_fraction, trace_plane_dist;
 vector trace_endpos, trace_plane_normal;
 vector v_forward, v_right, v_up;
+entity self = 1;
 
-void tracebox(vector start, vector mins, vector maxs, vector end, float, entity)
+void tracebox(vector start, vector mins, vector maxs, vector end, float, entity ignore)
 {
-	const engine_trace_t trace = Engine_Trace(&start.x, &mins.x, &maxs.x, &end.x);
+	const engine_trace_t trace = Engine_Trace(&start.x, &mins.x, &maxs.x, &end.x, ignore);
 	trace_allsolid = static_cast<float>(trace.allsolid);
 	trace_startsolid = static_cast<float>(trace.startsolid);
 	trace_fraction = trace.fraction;
@@ -50,6 +51,7 @@ void bind_world_globals(const Vm &vm)
 		.right = vm.global("v_right"),
 		.up = vm.global("v_up"),
 	};
+	std::memcpy(vm.global("self"), &self, sizeof self);
 }
 
 static vector parm(globalvars_s *pr_globals, int offset)
@@ -62,7 +64,7 @@ static vector parm(globalvars_s *pr_globals, int offset)
 static void PF_tracebox(pubprogfuncs_t *, globalvars_s *pr_globals)
 {
 	tracebox(parm(pr_globals, OFS_PARM0), parm(pr_globals, OFS_PARM1), parm(pr_globals, OFS_PARM2),
-		parm(pr_globals, OFS_PARM3), G_FLOAT(OFS_PARM4), world);
+		parm(pr_globals, OFS_PARM3), G_FLOAT(OFS_PARM4), G_INT(OFS_PARM5));
 	*globals.allsolid = trace_allsolid;
 	*globals.startsolid = trace_startsolid;
 	*globals.fraction = trace_fraction;

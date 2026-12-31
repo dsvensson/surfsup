@@ -1,0 +1,50 @@
+name: build
+
+on: [push, pull_request, workflow_dispatch]
+
+jobs:
+  build:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: windows-x64
+            runner: windows-latest
+          # There is no ubuntu-latest for arm64, so both name the same release.
+          - target: linux-x64
+            runner: ubuntu-24.04
+          - target: linux-arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+
+      # fteqcc and the QuakeC VM of the tests are built from FTEQW's qclib, at
+      # the commit that ktx pins.
+      - uses: actions/checkout@v7
+        with:
+          repository: fte-team/fteqw
+          ref: f937b9d88f71fc4429db5fe56c6a98d922711b2e
+          sparse-checkout: engine/qclib
+          path: fteqw
+
+      - name: Configure
+        run: cmake -S . -B build -DFTEQW_SOURCE_DIR=fteqw
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      # Two of the tests. The others walk the maps, which are not here.
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Install
+        run: cmake --install build --config Release --prefix dist/surfsup
+
+      # The gamedir, to unpack where Quake is.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: surfsup-${{ matrix.target }}
+          path: dist

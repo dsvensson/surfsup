@@ -37,8 +37,12 @@ connected must `disconnect` before `gamedir surfsup`.
 Client and server must be ezQuake with PR #1379, which `master` has since 2026-12-29 and no release had when this was
 written.
 
-Built and tested on Windows only, with MSVC 19.52 and MinGW GCC 13.2. The build files have cases for other systems,
-which nobody has tried.
+Built and tested on Windows, with MSVC 19.52 and MinGW GCC 13.2, and on Linux x64 with GCC 13.3, where the tests pass
+and `csprogs.dat` and the samples come out the same byte for byte, but where no server has loaded the module yet. It
+needs the C++ library of GCC 13 there, which Ubuntu 24.04 and Debian 13 have.
+
+`.github/workflows/build.yml` builds on GitHub for Windows x64, Linux x64 and Linux arm64, with FTEQW's `engine/qclib`
+fetched at `f937b9d88`, and keeps a gamedir of each. Nobody has tried arm64 or macOS.
 
 The HUD takes the place of the engine's and has no words. At the top is the horizontal speed, over a bar that is full
 at 3,500 units a second and marks the highest of the last seconds. Below is the clock: amber in the start zone, white
@@ -78,6 +82,7 @@ In the order to read it:
 | `client/fteextensions.qc` | FTE's declarations of builtins and globals |
 | `sound/slide.cpp` | the program that makes the slide's samples during the build |
 | `cmake/` | building fteqcc, and a `.dat` with it |
+| `.github/` | the builds on GitHub |
 | `test/` | see below |
 
 ## How it is known to be right

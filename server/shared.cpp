@@ -29,6 +29,26 @@ void Trace(vector start, vector mins, vector maxs, vector end)
 	trace_ent = to_entity(globals.trace_ent);
 }
 
+// The server keeps the trigger among the solid entities, where it was linked,
+// and passes over it while it is SOLID_NOT: it is solid for this trace only, and
+// has a model only then, or clients would be told of it. The trace ignores the
+// world, which leaves out all brushes that do not have an owner; a trigger owns
+// itself.
+float Touch_Brush(entity trigger, vector origin)
+{
+	entvars_t &v = entities[trigger].v;
+	const float model = entities[trigger].trigger.model;
+	if (model == 0)
+		return 1;
+	v.solid = SOLID_BSP;
+	v.modelindex = model;
+	trap(G_TRACECAPSULE, origin.x, origin.y, origin.z, origin.x, origin.y, origin.z, MOVE_NOMONSTERS,
+		world, PLAYER_MINS.x, PLAYER_MINS.y, PLAYER_MINS.z, PLAYER_MAXS.x, PLAYER_MAXS.y, PLAYER_MAXS.z);
+	v.solid = SOLID_NOT;
+	v.modelindex = 0;
+	return to_entity(globals.trace_ent) == trigger;
+}
+
 float pointcontents(vector point)
 {
 	return static_cast<float>(trap(G_POINTCONTENTS, point.x, point.y, point.z));

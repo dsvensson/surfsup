@@ -97,9 +97,9 @@ far, and how many steps of the move a frame took. A field that differs is printe
 
 Measured with scripted sessions of 45 to 65 seconds, two for each map: ramps, pushes to 3,800 units a second,
 teleports, deaths, runs, and one of the two with keys pressed at random; `cl_maxfps 250`, `cl_independentPhysics 1`
-and the latency settings below. Of 8,531 states 8,526 were as predicted, not counting those after a `setpos`. The
+and the latency settings below. Of 8,504 states 8,499 were as predicted, not counting those after a `setpos`. The
 other five were health from the booth described under limits, with no error in position. A frame took 1.3 steps on
-average. Without latency, at 77 frames a second, 25,756 of 25,758, the two again the booth's.
+average. Without latency, at 77 frames a second, 25,831 of 25,833, the two again the booth's.
 
 ## Trying it under latency
 
@@ -132,6 +132,13 @@ random keys with a `setpos` every few seconds:
 ## Limits, and differences from the stock engine
 
 - The two float expressions and the brush entity collisions described above.
+- A trigger is touched as in Half-Life: the player has to reach into its brush, by the brush's clip hull, and not just
+  into the box around it, which is all that QuakeWorld asks for. `surf_utopia` comes from Counter-Strike: Source and
+  needs it: about half of the teleporters that catch who falls off are slanted or otherwise not a box, and the box of
+  the one on the hill between the first two ramps takes in the air above it, where the way leads through. A player who
+  is stuck in the world touches no brush, as the server's trace does not get that far.
+  The start and finish zones that `surf_utopia` gets from its own triggers are the exception: those triggers are
+  curtains around a room, and the zone is the room, their box.
 - `pm_ktjump` is 1, as is the engine's default, and the other `pm_*` features are off; cvars do not change them, nor
   do `sv_gravity` and the like change the constants.
 - Players pass through each other. In the engine they are solid, which no client can predict exactly.
@@ -155,7 +162,7 @@ random keys with a `setpos` every few seconds:
   the next state, but does neither: a `setpos` right into a checkpoint or teleporter does this, and lost commands
   could. Nor is a turn taken back that the client predicted and the server then did not make. The best time is kept
   from the server's states only.
-- The server stays within the 512 entities that old clients can take. `surf_utopia` uses 431 of them.
+- The server stays within the 512 entities that old clients can take. `surf_utopia` uses 433 of them.
 - The server announces itself as `Standby`, as there are no matches: ezQuake otherwise refuses to change
   `cl_delay_packet` while playing. It also stops the client's game clock at 0, and the serverinfo key stays when
   another mod is loaded.
@@ -167,9 +174,12 @@ server to one client, with the csprogs and, in parentheses, with `cl_pext_csqc 0
 |---|---|---|
 | `surf_mondrian` | 6.1 (1.4) | 7.8 (3.2) |
 | `surf_radiosity` | 6.1 (1.4) | 7.7 (3.1) |
-| `surf_utopia` | 9.6 (1.9) | 10.9 (3.5) |
+| `surf_utopia` | 6.1 (1.4) | 11.4 (3.6) |
 
-The world is sent once, on connecting: some 23 KB pass in the first two seconds on `surf_utopia`, against 8 KB
+Walking costs more on `surf_utopia` because it led through the start zone, which sets off a button that takes 6 seconds
+to go out and is sent as it goes.
+
+The world is sent once, on connecting: some 21 KB pass in the first two seconds on `surf_utopia`, against 8 KB
 without.
 
 ## Findings for the engine

@@ -95,10 +95,15 @@ static constexpr std::size_t MAX_TRIGGERS = 8; // as in pmove_entry.c
 static std::vector<Trigger> triggers;
 static unsigned touched; // a bit for each kind
 
+float Touch_Brush(entity, vector)
+{
+	return 1; // they are boxes
+}
+
 void Touch_Triggers()
 {
 	for (const Trigger &t : triggers)
-		if (Touch(t.kind, t.mins, t.maxs, t.v, t.a, t.f) != 0)
+		if (Touch(world, t.kind, t.mins, t.maxs, t.v, t.a, t.f) != 0)
 			touched |= 1u << static_cast<int>(t.kind);
 }
 

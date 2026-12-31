@@ -75,4 +75,4 @@ void Wire_Message();
 extern record_t wire_record;
 extern pstate_t wire_state;
 extern float wire_player, wire_frame, wire_breaks, wire_records;
-float Touch(float kind, vector mins, vector maxs, vector v, vector a, float f);
+float Touch(entity trigger, float kind, vector mins, vector maxs, vector v, vector a, float f);

@@ -9,6 +9,11 @@ void Trace(vector start, vector mins, vector maxs, vector end)
 	tracebox(start, mins, maxs, end, MOVE_NOMONSTERS, self);
 }
 
+float Touch_Brush(entity trigger, vector origin)
+{
+	return TRUE; // they are boxes
+}
+
 void Touch_Triggers(void)
 {
 	for (float i = 0; i < num_triggers; i += 1) {
@@ -18,7 +23,7 @@ void Touch_Triggers(void)
 		vector v = trigger_v[i];
 		vector a = trigger_a[i];
 		float f = trigger_f[i];
-		Touch(kind, mins, maxs, v, a, f);
+		Touch(world, kind, mins, maxs, v, a, f);
 	}
 }
 

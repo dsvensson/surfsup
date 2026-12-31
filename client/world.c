@@ -44,6 +44,8 @@ void World_Record(float isnew)
 	self.kind = wire_record.kind;
 	self.box_mins = wire_record.mins;
 	self.box_maxs = wire_record.maxs;
+	self.origin = wire_record.origin;
+	self.modelindex = wire_record.model;
 	self.v = wire_record.v;
 	self.a = wire_record.a;
 	self.f = wire_record.f;
@@ -51,8 +53,6 @@ void World_Record(float isnew)
 		records += 1;
 
 	if (self.kind == RECORD_WALL) {
-		self.origin = self.v;
-		self.modelindex = self.f;
 		near_known = FALSE;
 		if (isnew)
 			walls = World_Insert(walls, self);
@@ -64,7 +64,25 @@ void World_Record(float isnew)
 void Touch_Triggers(void)
 {
 	for (entity t = triggers; t != world; t = t.next)
-		Touch(t.kind, t.box_mins, t.box_maxs, t.v, t.a, t.f);
+		Touch(t, t.kind, t.box_mins, t.box_maxs, t.v, t.a, t.f);
+}
+
+// The trigger is solid for this trace only, and Trace sees to the walls again.
+// Being in the world is asked first, as tracebox goes on to the trigger then and
+// the server's trace does not.
+float Touch_Brush(entity trigger, vector origin)
+{
+	if (trigger.modelindex == 0)
+		return TRUE;
+	for (entity wall = near; wall != world; wall = wall.next_near)
+		wall.solid = SOLID_NOT;
+	tracebox(origin, PLAYER_MINS, PLAYER_MAXS, origin, MOVE_NOMONSTERS, world);
+	if (trace_startsolid != 0)
+		return FALSE;
+	trigger.solid = SOLID_BSP;
+	tracebox(origin, PLAYER_MINS, PLAYER_MAXS, origin, MOVE_NOMONSTERS, world);
+	trigger.solid = SOLID_NOT;
+	return trace_startsolid;
 }
 
 static float World_Overlap(entity wall, vector mins, vector maxs)

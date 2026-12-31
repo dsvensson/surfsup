@@ -46,12 +46,14 @@ const vector PLAYER_MAXS = vec(16, 16, 32);
 
 const float BUTTON_JUMP = 2;
 
-// What a client has to know of a trigger or a solid brush entity: all that
-// there is of a trigger, and for the other its box, origin v and model index f.
-// The box is the absmin and absmax that the server gives the entity.
+// What a client has to know of a trigger or a solid brush entity. The box is the
+// absmin and absmax that the server gives the entity.
 typedef struct {
 	float kind; // TRIGGER_* or RECORD_*
-	vector mins, maxs, v, a;
+	vector mins, maxs;
+	vector origin; // of the brush
+	float model;   // its index, or 0 for a trigger that is all of the box
+	vector v, a;   // what a trigger does
 	float f;
 } record_t;
 

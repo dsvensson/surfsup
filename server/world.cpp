@@ -144,11 +144,18 @@ static void add_trigger(entity e, float kind)
 
 static record_t &brush_trigger(entity e, const Keys &keys, float kind)
 {
-	setmodel(e, keep(text(keys, "model"))); // for its size
+	Entity &trigger = entities[e];
+	trigger.v.solid = SOLID_BSP; // to be linked as such, which Touch_Brush needs
+	trigger.v.movetype = MOVETYPE_PUSH;
+	trigger.v.owner = to_ref(e);
+	setmodel(e, keep(text(keys, "model")));
 	setorigin(e, vector3(keys, "origin"));
+	trigger.trigger.origin = trigger.v.origin;
+	trigger.trigger.model = trigger.v.modelindex;
+	trigger.v.solid = SOLID_NOT;
 	setmodel(e, "");
 	add_trigger(e, kind);
-	return entities[e].trigger;
+	return trigger.trigger;
 }
 
 static void trigger_push(entity e, const Keys &keys)
@@ -179,7 +186,7 @@ void Touch_Triggers()
 	for (entity e : triggers) {
 		Entity &touched = entities[e];
 		const record_t &t = touched.trigger;
-		if (Touch(t.kind, t.mins, t.maxs, t.v, t.a, t.f) == 0)
+		if (Touch(e, t.kind, t.mins, t.maxs, t.v, t.a, t.f) == 0)
 			continue;
 		if (touched.wait != 0 && globals.time >= touched.ready) {
 			touched.ready = touched.wait < 0 ? std::numeric_limits<float>::infinity() : globals.time + touched.wait;
@@ -357,21 +364,29 @@ static std::string_view last_target(entity e)
 	return ""; // a circle
 }
 
+// A trigger of its own, which has no brush: the zone is the room that the map's
+// trigger is a curtain around, and that is the curtain's box.
+static void add_zone(const record_t &curtain, float kind, float f)
+{
+	const entity e = spawn();
+	entities[e].trigger = {kind, curtain.mins, curtain.maxs, {}, 0, {}, {}, f};
+	triggers.push_back(e);
+}
+
 // surf_utopia had a clock of its own, worked by triggers around its spawn room
 // and at the bottom. The clock was lost on the way from Counter-Strike, but the
 // triggers still fire at it.
 static void link_counter()
 {
-	for (entity e : triggers) {
+	const std::size_t count = triggers.size(); // the zones come after
+	for (std::size_t i = 0; i < count; i++) {
+		const entity e = triggers[i];
 		if (entities[e].wait == 0)
 			continue; // not a trigger_multiple
-		record_t &t = entities[e].trigger;
-		if (last_target(e) == "counter_start") {
-			t.kind = TRIGGER_START;
-		} else if (last_target(e) == "counter_off") {
-			t.kind = TRIGGER_FINISH;
-			t.f = 1;
-		}
+		if (last_target(e) == "counter_start")
+			add_zone(entities[e].trigger, TRIGGER_START, 0);
+		else if (last_target(e) == "counter_off")
+			add_zone(entities[e].trigger, TRIGGER_FINISH, 1);
 	}
 }
 

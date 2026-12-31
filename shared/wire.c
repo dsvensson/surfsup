@@ -55,6 +55,10 @@ void Wire_Message(void)
 	}
 	wire_record.mins = Wire_Vector(wire_record.mins);
 	wire_record.maxs = Wire_Vector(wire_record.maxs);
+	wire_record.origin = Wire_Vector(wire_record.origin);
+	wire_record.model = Wire(wire_record.model);
+	if (wire_record.kind == RECORD_WALL)
+		return;
 	wire_record.v = Wire_Vector(wire_record.v);
 	wire_record.f = Wire(wire_record.f);
 	if (wire_record.kind == TRIGGER_TELEPORT)

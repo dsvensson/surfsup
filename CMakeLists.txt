@@ -22,6 +22,24 @@ endif()
 include(cmake/fteqcc.cmake)
 include(cmake/csprogs.cmake)
 
+# The server module. ezQuake looks for qwprogs.dll, .so or .dylib in the gamedir.
+add_library(qwprogs SHARED server/main.cpp server/shared.cpp server/world.cpp)
+target_include_directories(qwprogs PRIVATE "${CMAKE_SOURCE_DIR}")
+target_link_libraries(qwprogs PRIVATE strict)
+set_target_properties(qwprogs PROPERTIES
+	PREFIX ""
+	CXX_VISIBILITY_PRESET hidden
+	VISIBILITY_INLINES_HIDDEN ON
+	MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>") # no DLLs that a server may lack
+if(APPLE)
+	set_target_properties(qwprogs PROPERTIES SUFFIX .dylib)
+elseif(MINGW)
+	target_link_options(qwprogs PRIVATE -static)
+endif()
+
+# cmake --install <build> --prefix <gamedir>
+install(TARGETS qwprogs RUNTIME DESTINATION . LIBRARY DESTINATION .)
+
 option(SURFSUP_TESTS "Build the tests" ON)
 if(SURFSUP_TESTS)
 	enable_testing()

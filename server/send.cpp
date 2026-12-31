@@ -32,7 +32,6 @@ static void set_sent(entity e)
 static entity sender(entity of)
 {
 	const entity e = spawn();
-	entities[e].classname = "sender";
 	entities[e].sent = of;
 	set_sent(e);
 	return e;

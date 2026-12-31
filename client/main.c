@@ -38,11 +38,12 @@ void CSQC_Input_Frame(void)
 	Input_Limits();
 }
 
-// All is the engine's own but where the player is.
+// All is the engine's own but where the player is, and the HUD.
 void CSQC_UpdateView(float width, float height, float notmenu)
 {
 	clearscene();
-	if (Predict_View(player)) {
+	float predicted = Predict_View(player);
+	if (predicted) {
 		V_CalcRefdef(player, 0);
 		Predict_Face();
 	}
@@ -50,5 +51,7 @@ void CSQC_UpdateView(float width, float height, float notmenu)
 	setproperty(VF_DRAWCROSSHAIR, 1);
 	addentities(MASK_ENGINE | MASK_STDVIEWMODEL);
 	renderscene();
+	if (predicted && notmenu)
+		Hud_Draw(width, height);
 	Debug_Frame();
 }

@@ -21,10 +21,11 @@ static entity kept[FRAMES];
 .float frame;
 .pstate_t state;
 
-// What the commands did that is not in the state: the last split or finish.
-float run_event; // EVENT_SPLIT or EVENT_FINISH
-float run_event_time;
-float run_event_frame; // the command
+// for the HUD, the times of the run in ms
+float view_run_time; // at the moment of the view
+float run_split;     // at the last checkpoint
+float run_split_at;  // when that was, in seconds
+float run_finished;  // of the run that the server has as finished, else 0
 
 static float acted_frame; // up to this command events are done with
 static float faced;       // the view was turned in this frame...
@@ -72,10 +73,9 @@ static void Predict_Events(void)
 		setproperty(VF_CL_VIEWANGLES, event_angles);
 		Debug_Faced(head_frame);
 	}
-	if (bit(events, EVENT_SPLIT) || bit(events, EVENT_FINISH)) {
-		run_event = bit(events, EVENT_FINISH) ? EVENT_FINISH : EVENT_SPLIT;
-		run_event_time = event_time;
-		run_event_frame = head_frame;
+	if (bit(events, EVENT_SPLIT)) {
+		run_split = event_time;
+		run_split_at = time;
 	}
 }
 
@@ -129,6 +129,7 @@ void Predict_State(void)
 	base_frame = wire_frame;
 	base_breaks = wire_breaks;
 	base_known = TRUE;
+	run_finished = (base.run_state == RUN_FINISHED) ? base.run_time : 0;
 	if (confirmed) {
 		debug_confirmed += 1;
 		return;
@@ -168,8 +169,12 @@ float Predict_View(entity player)
 	// The command being built is as long as what has passed since the last, to
 	// less than a millisecond. What it touches waits until it is final.
 	ps = head;
-	if (Input_Get(clientcommandframe))
+	view_run_time = ps.run_time;
+	if (Input_Get(clientcommandframe)) {
 		PM_Step(input_timelength);
+		if (ps.run_state == RUN_RUNNING)
+			view_run_time = rint(ps.run_time + input_timelength * 1000);
+	}
 	debug_steps += 1;
 
 	glide_left = max(glide_left - frametime, 0);

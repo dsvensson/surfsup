@@ -2,10 +2,10 @@
 // at its default of 1 and the other pm_* features off. Names and order are the
 // engine's, and test/pmove_diff holds every step to the engine's exact bits.
 //
-// Two expressions are rounded to float where the engine has double, and a brush
-// entity is solid only near its bounds, where the engine's position tests know
-// no bounds: test/engine_float.patch and engine_cull.patch make the engine do
-// the same. Other players are not solid.
+// Two expressions are rounded to float where the engine has double, and brush
+// entities are solid as the server's SV_Trace has them, not the engine's pmove:
+// test/engine_float.patch and engine_svtrace.patch make the engine do the same.
+// Other players are not solid.
 //
 // Left out, as nothing here reaches it: spectators, flying, dead and locked
 // players, ladders and the game's own water; the list of touched entities;

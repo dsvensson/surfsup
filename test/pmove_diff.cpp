@@ -43,7 +43,7 @@ static bool same(const State &a, const State &b) { return std::memcmp(&a, &b, si
 
 // ---- the three moves ----
 
-static State engine_step(const State &from, engine_cmd_t cmd, int ms, int in_float, int cull)
+static State engine_step(const State &from, engine_cmd_t cmd, int ms, int in_float, int svtrace)
 {
 	engine_player_t p{
 		.origin = {from.origin.x, from.origin.y, from.origin.z},
@@ -56,7 +56,7 @@ static State engine_step(const State &from, engine_cmd_t cmd, int ms, int in_flo
 	};
 	cmd.msec = static_cast<unsigned char>(ms);
 	pm_float = in_float;
-	pm_cull = cull;
+	pm_svtrace = svtrace;
 	Engine_RunCmd(&p, &cmd);
 	return {vec(p.origin[0], p.origin[1], p.origin[2]), vec(p.velocity[0], p.velocity[1], p.velocity[2]),
 		static_cast<float>(p.jump_held), p.waterjumptime, static_cast<float>(p.onground),
@@ -329,7 +329,7 @@ int main(int argc, char **argv)
 	const std::vector<vector> spawns = spawn_points();
 	rng.seed(seed);
 
-	Effect in_float{"engine_float"}, cull{"engine_cull"};
+	Effect in_float{"engine_float"}, svtrace{"engine_svtrace"};
 	int walks = 0, failures = 0;
 	for (long long step = 0; step < steps && failures < 5; walks++) {
 		State state = random_start(spawns);
@@ -350,7 +350,7 @@ int main(int argc, char **argv)
 				const State from = state;
 				state = engine_step(from, cmd, ms, 1, 1);
 				in_float.add(step, engine_step(from, cmd, ms, 0, 1), state);
-				cull.add(step, engine_step(from, cmd, ms, 1, 0), state);
+				svtrace.add(step, engine_step(from, cmd, ms, 1, 0), state);
 				ok = agree("PM_Step", step, cmd, from, state, native(from, [&] { PM_Step(frametime); }),
 					bytecode.run(from, bytecode.step, frametime));
 			}
@@ -367,6 +367,6 @@ int main(int argc, char **argv)
 	std::printf("%lld steps in %d walks from %zu spawn points, %d brush models: %s\n", steps, walks, spawns.size(),
 		Engine_NumBrushes(), failures ? "DIFFERENT" : "identical");
 	in_float.report();
-	cull.report();
+	svtrace.report();
 	return failures != 0;
 }

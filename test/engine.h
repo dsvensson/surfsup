@@ -21,7 +21,7 @@ typedef struct {
 } engine_trace_t;
 
 extern int pm_float; // engine_float.patch
-extern int pm_cull; // engine_cull.patch
+extern int pm_svtrace; // engine_svtrace.patch
 
 void Engine_LoadMap(const char *file);
 const char *Engine_Entities(void);

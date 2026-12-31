@@ -52,37 +52,6 @@ Sliding on a ramp has a sound, higher and louder the faster, in steps of a penta
 
 `kill` restarts a run. With `sv_cheats 1` there are also `cmd setpos x y z [pitch yaw]` and `cmd getpos`.
 
-## The source
-
-In the order to read it:
-
-| | |
-|---|---|
-| `shared/defs.h` | the dialect that all of `shared/` is written in, and why; constants and the two structs |
-| `shared/pmove.c` | the player's move: `PM_Step` |
-| `shared/game.c` | one command: the move's steps, triggers, health, the clock |
-| `shared/wire.c` | what the server sends to a client, for both to compile |
-| `server/qc.hpp` | what makes `shared/` compile as C++ |
-| `server/shared.cpp` | `shared/` in the server module, on the server's trace |
-| `server/main.cpp` | the module's entry points, and players |
-| `server/world.cpp` | the map's entities |
-| `server/mover.cpp` | buttons and doors |
-| `server/send.cpp` | when to send what |
-| `server/engine.hpp`, `server/game.hpp` | the engine's interface; the module's own declarations |
-| `client/csprogs.src` | what the csprogs is made of |
-| `client/world.c` | triggers and solid brushes as the server sent them, and the trace against them |
-| `client/input.c` | commands as the server reads them |
-| `client/predict.c` | the prediction |
-| `client/hud.c` | speed and clock |
-| `client/slide.c` | when and how the slide sounds |
-| `client/debug.c` | what `cl_surf_debug` prints |
-| `client/main.c` | the csprogs' entry points |
-| `client/fteextensions.qc` | FTE's declarations of builtins and globals |
-| `sound/slide.cpp` | the program that makes the slide's samples during the build |
-| `cmake/` | building fteqcc, and a `.dat` with it |
-| `.github/` | the builds on GitHub |
-| `test/` | see below |
-
 ## How it is known to be right
 
 **The move.** `pmove_diff` walks a map at random and makes every step three times from the same state: with ezQuake's
@@ -90,17 +59,24 @@ own `pmove.c`, with `shared/pmove.c` compiled as C++, and with the same file as 
 agree to the bit. `ctest` runs it on each `surf_*.bsp`, 2,000,000 steps per map; on the three maps there is no
 difference, with either compiler. It also gives whole commands, among random triggers, to C++ and bytecode alone.
 
-The engine's code comes from the pinned commit with three patches applied in the build directory. `pm_surffix.patch`
-is the PR's change to `pmove.c`. The other two are where a mod cannot do as the engine does, so each stands for a
-difference from the stock engine that is real, and the test prints how much each one matters:
+The engine's code is ezQuake's at a pinned commit, and three patches from `test/` are applied to that copy of it.
+They are for the test alone: neither the mod nor an engine that runs it is patched. `pm_surffix.patch` is the PR's
+change to `pmove.c`. The other two are for the two places where a mod cannot do exactly as the engine does. Each adds a
+switch that makes the engine's code do as the mod there, so that all the rest can be compared to the bit. The test
+also runs with each switch off and prints how many steps that changes, which is how far the mod is from an engine with
+`pm_surffix`:
 
-- `engine_float.patch`: two expressions, the overbounce of the slide move and the water speed's factor 0.7, are
-  evaluated in float instead of double, since QuakeC has no double. In the runs above that changes 9,000 to 11,000 of
-  the 2,000,000 steps, by at most 0.0005 units, but for a single step on `surf_utopia` where the last bit decides
-  between two outcomes: there the origin is off by 1 unit and a flag differs.
-- `engine_svtrace.patch`: brush entities are met as by the server's `SV_Trace` instead of the engine's
-  `PM_PlayerTrace`. In the runs above that changes no step. Other seeds find places where it does: `--seed 10` two
-  steps on `surf_radiosity`, by half a unit, and `--seed 13` 237 steps on `surf_mondrian`, in flags alone.
+- **Rounding**, `engine_float.patch`. The engine works out two factors in double precision, `1 - fraction * 0.9` in
+  the slide move and `wishspeed * 0.7` in water. The bytecode that ezQuake runs has single precision only, so the mod's
+  results can differ in the last bit. In the runs above they do in 9,000 to 11,000 of the 2,000,000 steps, by at most
+  0.0005 units. In a single step on `surf_utopia` that last bit decides between two outcomes: there the origin is off
+  by 1 unit and a flag differs.
+- **Brush entities**, `engine_svtrace.patch`. The engine's move collides through `PM_PlayerTrace`. A mod can only ask
+  the server to trace, and `SV_Trace` treats a brush entity such as a `func_wall` a little differently: the box in
+  which it looks for one is a unit larger, it uses that box when testing a position too, and a start inside of a solid
+  counts where another trace has stopped at once already. In the runs above that changes no step. Other seeds find
+  places where it does: `--seed 10` two steps on `surf_radiosity`, by half a unit, and `--seed 13` 237 steps on
+  `surf_mondrian`, in flags alone.
 
 `dialect` tries each language construct that shared code uses in C++ and bytecode, and `csprogs` checks that the real
 `csprogs.dat` holds none of what ezQuake's VM is known to run differently from FTE's.
@@ -148,10 +124,11 @@ random keys with a `setpos` every few seconds:
 
 - The two float expressions and the brush entity collisions described above.
 - A trigger is touched as in Half-Life: the player has to reach into its brush, by the brush's clip hull, and not just
-  into the box around it, which is all that QuakeWorld asks for. `surf_utopia` comes from Counter-Strike: Source and
-  needs it: about half of the teleporters that catch who falls off are slanted or otherwise not a box, and the box of
-  the one on the hill between the first two ramps takes in the air above it, where the way leads through. A player who
-  is stuck in the world touches no brush, as the server's trace does not get that far.
+  into the box around it, which is all that QuakeWorld asks for. `surf_utopia` needs it: about half of the teleporters
+  that catch who falls off are slanted or otherwise not a box, and the box of the one on the hill between the first
+  two ramps takes in the air above it, where the way leads through. The map is `surf_utopia_njv` of Counter-Strike:
+  Global Offensive, decompiled and compiled again as a Half-Life BSP, the format of the first Counter-Strike. A player
+  who is stuck in the world touches no brush, as the server's trace does not get that far.
   The start and finish zones that `surf_utopia` gets from its own triggers are the exception: those triggers are
   curtains around a room, and the zone is the room, their box.
 - `pm_ktjump` is 1, as is the engine's default, and the other `pm_*` features are off; cvars do not change them, nor

@@ -1,7 +1,7 @@
 # Takes ezQuake's move and collision code from the commit below and patches it,
 # in the build directory. Sets ENGINE to the sources' directory.
 
-set(EZQUAKE_COMMIT ca1fbbd9ff9421d624a8ee2e1d5488fc001d7b90)
+set(EZQUAKE_COMMIT 6656ad90805269cc2f81f9d527a2e034c5a39fff)
 
 fetch(ezquake https://github.com/QW-Group/ezquake-source.git ${EZQUAKE_COMMIT}
 	"/src/*.h" /src/pmove.c /src/pmovetst.c /src/cmodel.c /src/mathlib.c)

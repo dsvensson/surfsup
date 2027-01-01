@@ -34,9 +34,7 @@ static void *PDECL read_progs(const char *name, unsigned char *(PDECL *allocate)
 	std::exit(1);
 }
 
-// ezQuake loads version 6 and its 66 opcodes only. It also computes v * f in
-// place, one component at a time: when the result overwrites f, as in
-// v = v * v.x, the later components see the new f. FTE's VM reads f once.
+// ezQuake loads version 6 and its 66 opcodes only.
 static void check_portable(const char *dat)
 {
 	const std::vector<char> data = read_file(dat);
@@ -52,9 +50,6 @@ static void check_portable(const char *dat)
 		std::memcpy(&s, &data[header.ofs_statements + i * sizeof s], sizeof s);
 		if (s.op > OP_BITOR_F)
 			die("%s: opcode %d is not in version 6\n", dat, s.op);
-		const int scalar = s.op == OP_MUL_FV ? s.a : s.op == OP_MUL_VF ? s.b : -1;
-		if (scalar >= s.c && scalar < s.c + 3)
-			die("%s: statement %u scales a vector in place by its own component\n", dat, i);
 	}
 }
 

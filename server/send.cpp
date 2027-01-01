@@ -77,7 +77,7 @@ void send_player(entity player)
 
 static void wire_wall(const entvars_t &v)
 {
-	wire_record = {RECORD_WALL, v.absmin, v.absmax, v.origin, v.modelindex, {}, {}, 0};
+	wire_record = {RECORD_WALL, {}, {}, v.origin, v.modelindex, {}, {}, 0};
 }
 
 // The flags are those of set_send_needed, or all when the client has nothing yet.

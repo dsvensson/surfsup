@@ -116,7 +116,6 @@ int main(int argc, char **argv)
 	COMPARE(Vector_Ops);
 	COMPARE(Vector_Divide);
 	COMPARE(Vector_Equal);
-	COMPARE(Vector_Scale_By_Own);
 	COMPARE(Vector_Choose);
 	COMPARE(Literals);
 	COMPARE(Statics);

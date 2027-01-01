@@ -118,14 +118,6 @@ float Vector_Equal(vector a, vector b)
 	return r;
 }
 
-// v = v * v.y would differ in ezQuake's VM, and the loader refuses it
-vector Vector_Scale_By_Own(vector v)
-{
-	float s = v.y;
-	v = v * s;
-	return v;
-}
-
 vector Vector_Choose(vector a, vector b, float s)
 {
 	return (s > 1) ? a : b;

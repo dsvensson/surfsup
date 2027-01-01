@@ -27,7 +27,8 @@ two cvars that the mod needs, `sv_progtype 1` for a native module and `sv_bigcoo
 
 Built and tested on Windows, with MSVC 19.52 and MinGW GCC 13.2, and on Linux x64 with GCC 13.3, where the tests pass
 and `csprogs.dat` and the samples come out the same byte for byte, but where no server has loaded the module yet. It
-needs the C++ library of GCC 13 there, which Ubuntu 24.04 and Debian 13 have.
+needs the C++ library of GCC 13 there, which Ubuntu 24.04 and Debian 13 have. fteqcc writes the day into `csprogs.dat`,
+and the day of its own build, so the file is the same only where those are.
 
 `.github/workflows/build.yml` builds on GitHub for Windows x64, Linux x64 and Linux arm64 and keeps a gamedir of each.
 The arm64 build passes its tests there and makes the same `csprogs.dat` and samples, but nobody has run it, and nobody
@@ -54,13 +55,13 @@ also runs with each switch off and prints how many steps that changes, which is 
   by 1 unit and a flag differs.
 - **Brush entities**, `engine_svtrace.patch`. The engine's move collides through `PM_PlayerTrace`. A mod can only ask
   the server to trace, and `SV_Trace` treats a brush entity such as a `func_wall` a little differently: the box in
-  which it looks for one is a unit larger, it uses that box when testing a position too, and a start inside of a solid
-  counts where another trace has stopped at once already. In the runs above that changes no step. Other seeds find
-  places where it does: `--seed 10` two steps on `surf_radiosity`, by half a unit, and `--seed 13` 237 steps on
-  `surf_mondrian`, in flags alone.
+  which it looks for one is a unit larger, it looks in that box too when asked what is at a point, where the engine's
+  move asks every brush entity, and a start inside of a solid counts where another trace has stopped at once already.
+  In the runs above that changes no step. Other seeds find places where it does: `--seed 10` one step on
+  `surf_radiosity`, by half a unit, and `--seed 13` 237 steps on `surf_mondrian`, in flags alone.
 
 `dialect` tries each language construct that shared code uses in C++ and bytecode, and `csprogs` checks that the real
-`csprogs.dat` holds none of what ezQuake's VM is known to run differently from FTE's.
+`csprogs.dat` is bytecode of version 6, the only one that ezQuake runs.
 
 **The prediction.** `set cl_surf_debug 1` in the client compares every state from the server with what was predicted
 for that command, bit for bit, and prints a line a second: how many were confirmed, how many were wrong and by how far,
@@ -69,9 +70,9 @@ and the grains of sound that the slide started. A field that differs is printed 
 
 Measured with scripted sessions of 45 to 65 seconds, two for each map: ramps, pushes to 3,800 units a second,
 teleports, deaths, runs, and one of the two with keys pressed at random; `cl_maxfps 250`, `cl_independentPhysics 1`
-and the latency settings below. Of 8,504 states 8,499 were as predicted, not counting those after a `setpos`. The
+and the latency settings below. Of 8,502 states 8,497 were as predicted, not counting those after a `setpos`. The
 other five were health from the booth described under limits, with no error in position. A frame took 1.3 steps on
-average. Without latency, at 77 frames a second, 25,831 of 25,833, the two again the booth's.
+average. Without latency, at 77 frames a second, 25,757 of 25,758, the one again the booth's.
 
 ## Trying it under latency
 
@@ -127,7 +128,7 @@ random keys with a `setpos` every few seconds:
   whole move, ezQuake's from the piece of it that reaches the plane, and so they round differently: at coordinates in
   the ten thousands the fraction of the same move differed by up to 0.0001. In the scripted sessions on the three maps,
   with FTE `f937b9d88` on an ezQuake server, about one state in a hundred was corrected for it, by 0.024 units at most,
-  and by 0.073 with 75 ms of delay each way. FTE's `tracebox` also tests the brush entities that the server sends as
+  and by 0.17 with 75 ms of delay each way. FTE's `tracebox` also tests the brush entities that the server sends as
   such, so a wall is there twice for it; a door that moves may be met where either has it, which was not tried. FTE's
   own server does not load the mod: it keeps native game code out of a gamedir unless `com_gamedirnativecode` is 1,
   and then lacks `map_global`, the first of the extensions that the mod asks for.
@@ -157,12 +158,12 @@ server to one client, with the csprogs and, in parentheses, with `cl_pext_csqc 0
 |---|---|---|
 | `surf_mondrian` | 6.1 (1.4) | 7.8 (3.2) |
 | `surf_radiosity` | 6.1 (1.4) | 7.7 (3.1) |
-| `surf_utopia` | 6.1 (1.4) | 11.4 (3.6) |
+| `surf_utopia` | 6.1 (1.4) | 9.7 (3.6) |
 
 Walking costs more on `surf_utopia` because it led through the start zone, which sets off a button that takes 6 seconds
 to go out and is sent as it goes.
 
-The world is sent once, on connecting: some 21 KB pass in the first two seconds on `surf_utopia`, against 8 KB
+The world is sent once, on connecting: some 22 KB pass in the first two seconds on `surf_utopia`, against 8 KB
 without.
 
 ## Findings for the engine
@@ -173,20 +174,18 @@ right at that moment. `R_BeginPolygon` and `loadfont` do nothing, and `drawchara
 pixels, so the digits of the HUD are `drawfill` rectangles, which keep their fractions and can thus lie on whole pixels
 at any size of the console.
 
-The following were noticed in ezquake-source at `ca1fbbd9f` (and, for the last, FTEQW at `f937b9d88`) while making
-this; none is patched here.
+Three bugs that were found while making this are fixed in ezQuake since, by
+[PR #1431](https://github.com/QW-Group/ezquake-source/pull/1431) and
+[PR #1430](https://github.com/QW-Group/ezquake-source/pull/1430). CSQC `tracebox` tested the clip hull of every
+`SOLID_BSP` entity wherever it was, while the server skips one whose box the move does not touch. A clip hull can be
+solid in the open far outside of its model, as that of `*11` in `surf_radiosity` is, and a csprogs then hit what was
+not there for the server; the client has to be as recent as it is for that fix. `PM_TestPlayerPosition` had the same
+gap, and `OP_MUL_VF` and `OP_MUL_FV` read the scalar again for each component, so that `v = v * v.x` scaled y and z by
+the new `v.x`.
 
-- CSQC `tracebox` has no bounds check for brush entities: `CSQC_Trace_Ents` in `src/csqc_builtins.c` traces against
-  the hull of each `SOLID_BSP` entity wherever that is, while the server skips those whose box the move does not
-  touch. A clip hull can be solid in the open far outside its model, as that of `*11` in `surf_radiosity` is, and a
-  csprogs then hits what is not there for the server. `Trace` in `client/world.c` works around it.
-- `PM_TestPlayerPosition` in `src/pmovetst.c` has the same gap: `PM_PlayerTrace`, below it, skips brush entities away
-  from the move, but the position test does not, so the two disagree in such a place.
-- `OP_MUL_VF` and `OP_MUL_FV` in `src/pr_exec.c` read the scalar again for each component. When the result overwrites
-  it, as in `v = v * v.x`, y and z are scaled by the new `v.x`. FTE's VM reads it once.
-- fteqcc built by MinGW GCC 13.2 with `-O2` does not end: it stops in the middle of a source with `#pragma target`,
-  and without one it writes its output but does not exit. With `-O1` it works, which is what `cmake/fteqcc.cmake`
-  uses. The cause was not looked for further.
+One is left, in FTEQW at `f937b9d88`: fteqcc built by MinGW GCC 13.2 with `-O2` does not end. It stops in the middle
+of a source with `#pragma target`, and without one it writes its output but does not exit. With `-O1` it works, which
+is what `cmake/fteqcc.cmake` uses. The cause was not looked for further.
 
 ## Provenance and licence
 

@@ -1,5 +1,5 @@
-// Loads a .dat as every other test does, which fails when ezQuake would not run
-// it as FTE's VM runs it here.
+// Loads a .dat as every other test does, which fails when it is not the
+// version 6 bytecode that ezQuake runs.
 
 #include "vm.hpp"
 

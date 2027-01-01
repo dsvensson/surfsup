@@ -13,9 +13,6 @@
 //   where -0 is not zero.
 // - Write 0.0f - x, not -x: fteqcc compiles it so, and it is +0 for x = 0.
 //   Negative literals and -v of a vector are fine.
-// - Never scale a vector in place by its own component, v = v * v.x: ezQuake's
-//   VM overwrites v.x before it scales y and z. Copy the component first.
-//   The test's loader finds these in the bytecode.
 // - One call with side effects per expression: C++ does not order them.
 // - A global with an initialiser is a constant; set the others in code.
 // - Where the engine compares a float with a double constant, write the
@@ -46,14 +43,13 @@ const vector PLAYER_MAXS = vec(16, 16, 32);
 
 const float BUTTON_JUMP = 2;
 
-// What a client has to know of a trigger or a solid brush entity. The box is the
-// absmin and absmax that the server gives the entity.
+// What a client has to know of a trigger or a solid brush entity.
 typedef struct {
 	float kind; // TRIGGER_* or RECORD_*
-	vector mins, maxs;
-	vector origin; // of the brush
-	float model;   // its index, or 0 for a trigger that is all of the box
-	vector v, a;   // what a trigger does
+	vector mins, maxs; // a trigger's box
+	vector origin;     // of the brush
+	float model;       // its index, or 0 for a trigger that is all of the box
+	vector v, a;       // what a trigger does
 	float f;
 } record_t;
 
